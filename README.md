@@ -1,176 +1,225 @@
-## Introduction
+# url-open
 
-This plugin enables you to effortlessly open the URL under the cursor in Neovim, bypassing the need for netrw, and instead utilizing the default browser of your system.
-It provides the convenience of automatically detecting and highlighting all URLs within the text content.
+Open URLs from Neovim without netrw. `url-open` detects URL candidates in the
+visible part of a buffer, highlights them with extmarks, and opens the URL
+chosen by the cursor with your system browser.
 
-**NOTE:** Since I am the linux user so i only test this plugin on linux, if you
-are using macos or windows and you have any problem with this plugin, please
-open an issue or create a pull request to fix it
+<p align="center">
+  <img src="https://img.shields.io/badge/neovim-0.10+-green" alt="Neovim">
+</p>
 
-- 🚀 [Features](#features)
-- 👀 [Installation](#installation)
-- 💻 [Configuration](#configuration)
-- 😆 [Usage](#usage)
-- 😁 [Contributing](#contributing)
-- ✌️ [License](#license)
+## What it does
 
-<!--toc:end-->
-
-## Features
-
-- 🎨 Automatically detect and highlight all URLs within the text content and
-  provide visual cues when hovering over clickable URLs.
-- 🛠️ Allow for opening URLs from anywhere on a line, as long as the line contains only one URL.
-  If one line has multiple URLs, the first URLs in the right side of cursor will be opened.
-- 🎉 Open the URLs under the cursor, including the Markdown link (e.g. `https://github.com/sontungexpt/url-open`).
-- ✈️ Open the GitHub page for the Neovim plugin mentioned under the cursor
-  (e.g. `Plug 'nvim-lua/plenary.nvim'`, `"sontungexpt/url-open"`).
-- 🍨 Easily open the npm package specified in the package.json file. (e.g. `"lodash": "^4.17.21",`).
-- 🍻 Open the Homebrew formula or cask specified in the Brewfile.
-- 🍕 Open the cargo package specified in the Cargo.toml file.
-- 🚀 Provide an optional deep pattern matching feature,
-  which can be enabled, to accurately identify and handle various URL formats, such as:
-  - http://example.com
-  - https://www.example.com
-  - ftp://ftp.example.com
-  - file:///path/to/file.txt
-  - ssh://user@hostname
-  - git://github.com/user/repo
-  - http://example.com/path?param=value
-  - https://www.example.com/another/path#section
-  - http://example.com:8080
-  - https://www.example.com:8443
-  - ftp://ftp.example.com:2121
-
-## Preview
-
-![highlight-url](./docs/readme/preview1.png)
-
-![highlight-all-url](./docs/readme/preview2.png)
-
-https://github.com/sontungexpt/url-open/assets/92097639/9b4fe61a-b948-470c-a1df-cd16dea706e7
-
-https://github.com/sontungexpt/url-open/assets/92097639/c51b3e1c-8eae-48f0-a542-e16205fd00f9
+- Highlights explicit schemes (`https://`, `ftp://`, `file://`, `ssh://`, ...),
+  `user@host.tld:` URLs, `<...>` autolinks, and Markdown links with one `urls`
+  parser
+- Opens `owner/repo` references such as `Plug 'nvim-lua/plenary.nvim'`
+- Opens npm, Homebrew, Cargo, RubyGems, and Docker package references
+- Lets users add their own parsers through the same Lua API
+- Renders only the visible viewport and refreshes only dirty row ranges
 
 ## Installation
 
 ```lua
--- lazy.nvim
 {
-    "sontungexpt/url-open",
-    event = "VeryLazy",
-    cmd = "URLOpenUnderCursor",
-    config = function()
-        local status_ok, url_open = pcall(require, "url-open")
-        if not status_ok then
-            return
-        end
-        url_open.setup ({})
-    end,
-},
+  "sontungexpt/url-open",
+  event = "VeryLazy",
+  config = function()
+    require("url-open").setup({})
+  end,
+}
 ```
 
-- NOTE: If you want to use minimal source with no comments, no validate configs, no documents,
-  you can use branch `mini` instead of `main` branch. Make sure you know that your config is valid
+## Architecture
 
-```lua
--- lazy.nvim
-{
-    "sontungexpt/url-open",
-    branch = "mini",
-    event = "VeryLazy",
-    cmd = "URLOpenUnderCursor",
-    config = function()
-        local status_ok, url_open = pcall(require, "url-open")
-        if not status_ok then
-            return
-        end
-        url_open.setup ({})
-    end,
-},
-```
+The plugin is organized like `witch-colors`:
+
+- `config.lua` holds defaults, read-only `current`, deep `override`, buffer
+  exclusion rules, and all source metadata (`path`, `enabled`, `priority`,
+  `config`).
+- `core.lua` lazily loads sources, sorts them by priority, tracks dirty row
+  intervals, clips them to the visible viewport, manages buffer/window
+  attachments, and opens URLs.
+- Buffer text changes are tracked with `api.nvim_buf_attach` (`on_lines`,
+  `on_reload`, `on_detach`). Viewport changes are handled by window autocmds.
+- `renderer.lua` owns the namespaces and extmark highlight groups. Main URL
+  marks and the cursor mark use separate namespaces. Highlight attributes use
+  witch-colors-style bit masks and escaped, stable group names; colors are
+  resolved through `nvim_get_color_by_name()` and cached.
+- `parsers/*.lua` contains one lazy URL source per file. Shared parser helpers
+  live in `parsers/shared/util.lua` and are loaded with the first source.
+- `require("url-open")` itself loads no other plugin modules; `config.lua`,
+  `core.lua`, and `renderer.lua` are required only when used.
 
 ## Configuration
 
-You can easily add more patterns to open url under cursor by adding more patterns to `extra_patterns` config
+URLs are opened with `vim.ui.open` only.
+
+Defaults:
 
 ```lua
--- default values
 require("url-open").setup({
-    -- default will open url with default browser of your system or you can choose your browser like this
-    -- open_app = "micorsoft-edge-stable",
-    -- google-chrome, firefox, micorsoft-edge-stable, opera, brave, vivaldi
-    open_app = "default",
-    -- If true, only open the URL when the cursor is in the middle of the URL.
-    -- If false, open the next URL found from the cursor position,
-    -- which means you can open a URL even when the cursor is in front of the URL or in the middle of the URL.
-    open_only_when_cursor_on_url = false,
-    highlight_url = {
-        all_urls = {
-            enabled = false,
-            fg = "#21d5ff", -- "text" or "#rrggbb"
-            -- fg = "text", -- text will set underline same color with text
-            bg = nil, -- nil or "#rrggbb"
-            underline = true,
-        },
-        cursor_move = {
-            enabled = true,
-            fg = "#199eff", -- "text" or "#rrggbb"
-            -- fg = "text", -- text will set underline same color with text
-            bg = nil, -- nil or "#rrggbb"
-            underline = true,
-        },
-    },
-    deep_pattern = false,
-    -- a list of patterns to open url under cursor
-    extra_patterns = {
-        -- {
-        -- 	  pattern = '["]([^%s]*)["]:%s*"[^"]*%d[%d%.]*"',
-        -- 	  prefix = "https://www.npmjs.com/package/",
-        -- 	  suffix = "",
-        -- 	  file_patterns = { "package%.json" },
-        -- 	  excluded_file_patterns = nil,
-        -- 	  extra_condition = function(pattern_found)
-        -- 	    return not vim.tbl_contains({ "version", "proxy" }, pattern_found)
-        -- 	  end,
-        -- },
-		-- so the url will be https://www.npmjs.com/package/[pattern_found]
+  -- When true, a URL opens only if the cursor is inside it.
+  -- When false, the URL under the cursor or the next URL to its right opens.
+  open_only_on_url = false,
 
-
-        -- {
-        -- 	  pattern = '["]([^%s]*)["]:%s*"[^"]*%d[%d%.]*"',
-        -- 	  prefix = "https://www.npmjs.com/package/",
-        -- 	  suffix = "/issues",
-        -- 	  file_patterns = { "package%.json" },
-        -- 	  excluded_file_patterns = nil,
-        -- 	  extra_condition = function(pattern_found)
-        -- 	    return not vim.tbl_contains({ "version", "proxy" }, pattern_found)
-        -- 	  end,
-        -- },
-		--
-		-- so the url will be https://www.npmjs.com/package/[pattern_found]/issues
+  highlight = {
+    base = {
+      enabled = true,
+      hl_group = "UrlOpen",
     },
+    active = {
+      enabled = true,
+      hl_group = "UrlOpenActive",
+    },
+  },
+
+  excluded = {
+    filetypes = { "NvimTree", "neo-tree", "oil", "TelescopePrompt", "notify" },
+    buftypes = { "terminal", "prompt" },
+    buffer = nil, -- function(bufnr) -> boolean
+  },
+
+  parsers = {
+    urls = {
+      path = "url-open.parsers.urls",
+      enabled = true,
+      priority = 1,
+    },
+  },
 })
 ```
 
-## Usage
-
-| **Command**                 | **Description**                           |
-| --------------------------- | ----------------------------------------- |
-| `:URLOpenUnderCursor`       | Open url under cursor                     |
-| `:URLOpenHighlightAll`      | Highlight all url in current buffer       |
-| `:URLOpenHighlightAllClear` | Clear all highlight url in current buffer |
-
-- This plugin will not map any key by default, you can map it by yourself
+Highlighting uses named highlight groups. The plugin defines `UrlOpen` and
+`UrlOpenActive` with `default = true`, so colorschemes and user `highlight`
+commands override them. Set `hl_group` to your own group name to customize the
+base or active URL style:
 
 ```lua
-vim.keymap.set("n", "gx", "<esc>:URLOpenUnderCursor<cr>")
+vim.api.nvim_set_hl(0, "MyUrl", { fg = "#ff9500", underline = true })
+vim.api.nvim_set_hl(0, "MyUrlActive", { fg = "#0ff0f0", underline = true })
+
+require("url-open").setup({
+  highlight = {
+    base = { hl_group = "MyUrl" },
+    active = { hl_group = "MyUrlActive" },
+  },
+})
+```
+
+Omit `hl_group` to inherit the configured group. Use `enabled = false` on
+`base` or `active` to disable that style while leaving detection active.
+
+### Sources
+
+Each entry under `parsers` accepts:
+
+- `enabled`: `boolean` or `fun(bufnr): boolean|nil`, defaults to `true`
+- `priority`: lower numbers are processed first, or `fun(a, b, bufnr): boolean`
+  to place parser `a` before parser `b`
+- `path`: module loaded lazily on first use
+- `config`: source-specific options
+- `pattern`: Lua pattern(s), or `fun(parser, line, bufnr, row): patterns`
+- `resolve`: turns one match into a decoration table
+- `parse`: turns one line into an array of decoration tables; return `{}` for none
+- `false`: disables a built-in source
+
+The easiest custom handler is `pattern`, with or without `resolve`. Without
+`resolve`, the whole match becomes the URL and its match range becomes
+`col_start` / `col_end`. With `resolve`, the handler receives the whole match as
+`match.value` with `match.col_start` / `match.col_end`. Core does not store
+captures. If a parser needs a smaller part, extract it inside `resolve` with
+`string.match` or `string.sub`. `resolve` must return `col_start`, `col_end`,
+and `url`, or `nil` to reject the match.
+
+Built-in sources, in priority order:
+
+| Source | File | Purpose |
+| --- | --- | --- |
+| `urls` | `parsers/urls.lua` | deep Vim regex for explicit schemes, `user@host.tld:` URLs, `<...>` autolinks, and Markdown links |
+| `github` | `parsers/github.lua` | `"owner/repo"` references |
+| `npm` | `parsers/npm.lua` | package names in `package.json` |
+| `brew` | `parsers/brew.lua` | formulae and casks in Brewfiles |
+| `cargo` | `parsers/cargo.lua` | dependency names in `Cargo.toml` |
+| `rubygems` | `parsers/rubygems.lua` | gems in `Gemfile` / `gems.rb` |
+| `docker` | `parsers/docker.lua` | images in `Dockerfile` / `Containerfile` |
+
+The `urls` source uses the deep Vim regex plus `<...>` autolinks and Markdown
+links. Bare
+`www.example.com` and `example.com/path` text is not treated as a URL.
+
+### Custom parser handler
+
+```lua
+require("url-open").setup({
+  parsers = {
+    jira = {
+      priority = 50,
+      pattern = "%f[%w](%u+%-%d+)%f[%W]",
+      resolve = function(_, match)
+        return {
+          col_start = match.col_start,
+          col_end = match.col_end,
+          url = "https://jira.example.com/browse/" .. match.value,
+        }
+      end,
+    },
+  },
+})
+```
+
+A decoration table must include `col_start`, `col_end`, and `url`. Core always
+supplies `row`. Built-in parsers that wrap values in quotes or brackets do their
+own extraction inside `resolve`.
+
+A parser `hl_group` replaces `highlight.base` and `highlight.active` for that
+decoration, including when the cursor is on it. The configured group is used
+only when the parser returns no `hl_group`.
+
+```lua
+vim.api.nvim_set_hl(0, "JiraUrl", { fg = "#ff9500", underline = true })
+
+resolve = function(_, match)
+  return {
+    col_start = match.col_start,
+    col_end = match.col_end,
+    url = "https://jira.example.com/browse/" .. match.value,
+    hl_group = "JiraUrl",
+  }
+end
+```
+
+There is no generic extra-pattern source. To support a new format, define a
+custom parser with `pattern` + `resolve`, or `parse` when one line can produce
+multiple URLs.
+
+## Usage
+
+No user commands or mappings are registered by default. Highlighting starts
+after `setup()` and refreshing happens automatically. Opening is available
+through the Lua API:
+
+```lua
+local url_open = require("url-open")
+
+url_open.setup({})
+url_open.open_url_under_cursor()
+url_open.disable_highlighting()
+url_open.enable_highlighting()
+```
+
+If you want a command or mapping, define it yourself:
+
+```lua
+vim.keymap.set("n", "gx", function()
+  require("url-open").open_url_under_cursor()
+end)
 ```
 
 ## Contributing
 
-Pull requests are welcome. For major changes, please open an issue first to discuss what you would like to change.
+Pull requests are welcome. For major changes, please open an issue first.
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details
+MIT

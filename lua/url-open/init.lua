@@ -1,20 +1,34 @@
---- The main entry point for the plugin to setup the plugin
---
-local Plugin = {}
+--- Entry point for url-open.
+---
+--- Nothing is loaded until setup or one of the public helpers is called. This
+--- mirrors witch-colors and keeps startup cost close to zero. No commands or
+--- mappings are registered by default.
 
-local command_module = require("url-open.modules.commands")
-local option_module = require("url-open.modules.options")
-local autocmd_module = require("url-open.modules.autocmd")
+local UrlOpen = {}
 
---- Setup the plugin with the user options
---- @param user_opts table: The user options to setup the plugin with
---- @see url-open.modules.commands
---- @see url-open.modules.options
---- @usage require("url-open").setup({})
-Plugin.setup = function(user_opts)
-	local options = option_module.apply_user_options(user_opts)
-	command_module.setup(options)
-	autocmd_module.setup(options)
+--- Setup the plugin.
+---
+--- @param opts? url-open.Options
+function UrlOpen.setup(opts)
+	if opts then
+		require("url-open.config").override(opts)
+	end
+	require("url-open.core").enable_highlighting()
 end
 
-return Plugin
+--- Open the URL chosen by the cursor.
+function UrlOpen.open_url_under_cursor()
+	require("url-open.core").open_url_under_cursor()
+end
+
+--- Enable automatic URL highlighting.
+function UrlOpen.enable_highlighting()
+	require("url-open.core").enable_highlighting()
+end
+
+--- Disable automatic URL highlighting and clear extmarks.
+function UrlOpen.disable_highlighting()
+	require("url-open.core").disable_highlighting()
+end
+
+return UrlOpen

@@ -1,10 +1,28 @@
 {
-    "runtime.version": "LuaJIT",
-    "diagnostics.globals": [
-        "vim",
-        "vim"
-    ],
-    "diagnostics.disable": [
-        "unused-local"
-    ]
+  "Lua": {
+    "runtime": {
+      "version": "LuaJIT",
+      "path": "?.lua;?/init.lua"
+    },
+    "diagnostics": {
+      "globals": ["vim"],
+      "disable": ["different-requires", "trailing-space"],
+      "neededFileStatus": {
+        "codestyle-check": "None"
+      }
+    },
+    "workspace": {
+      "library": [
+        "${3rd}/luv/library",
+        "/usr/share/nvim/runtime/lua",
+        "/usr/share/nvim/runtime/lua/vim/lsp",
+      ],
+      "maxPreload": 1000,
+      "preloadFileSize": 100,
+      "checkThirdParty": false
+    },
+    "telemetry": {
+      "enable": false
+    }
+  }
 }
