@@ -420,12 +420,18 @@ If both are set, both run and their results are combined.
 
 The canonical type declarations live in `lua/url-open/_type.lua`.
 
+Control fields (`name`, `enabled`, `priority`, `config`, `path`, `conflicts`) belong in
+the `parsers` entry. Implementation fields (`pattern`, `resolve`, `parse`) can be
+inline there or exported by a lazy parser module.
+
 | Field | Type | Purpose |
 | --- | --- | --- |
-| `enabled?` | `boolean` \| `fun(bufnr: integer): boolean\|nil` | Whether the parser runs. A function is called per buffer to decide. Defaults to `true`. |
-| `priority?` | `number` \| `fun(a: Parser, b: Parser, bufnr: integer): boolean` | Lower runs first and wins overlapping matches. Defaults to `999`. |
+| `name?` | `string` | Parser name. Defaults to the parser's key in `parsers`; used by `conflicts`. |
+| `enabled?` | `boolean` \| `fun(bufnr: integer): boolean\|nil` | Runs only when `true`, or when the function returns `true` for the buffer. Absent means off. |
+| `priority?` | `number` \| `fun(a: ParserSpec, b: ParserSpec, bufnr: integer): boolean` | Lower runs first and wins overlapping matches. Defaults to `999`. |
 | `config?` | `table<string, any>` | Free-form options passed to your parser (unused by `url-open` itself). |
 | `path?` | `string` | Lazy require path to a parser module. The module is loaded on first use. |
+| `conflicts?` | `string[]` | Parser names that cannot run with this parser; higher priority wins. |
 | `pattern?` | `string` \| `string[]` \| `fun(parser: Parser, line: string, bufnr: integer, row: integer): string\|string[]\|nil` | Lua pattern(s) to search each line with. |
 | `resolve?` | `fun(parser: Parser, match: PatternMatch, bufnr: integer, row: integer): Link\|nil` | Turns one `pattern` match into a `Link`. Return `nil` to ignore it. |
 | `parse?` | `fun(parser: Parser, line: string, bufnr: integer, row: integer): Link[]\|nil` | Full control: return every link found in `line`. |
@@ -510,7 +516,6 @@ For a larger parser, return the table from its own file:
 ```lua
 -- lua/parsers/jira.lua
 return {
-    priority = 50,
     pattern = "%f[%w][A-Z]+%-%d+%f[%W]",
     resolve = function(_, match)
         return {
@@ -527,7 +532,7 @@ Then reference it by module path:
 ```lua
 require("url-open").setup({
     parsers = {
-        jira = { path = "parsers.jira" },
+        jira = { path = "parsers.jira", priority = 50 },
     },
 })
 ```
@@ -550,6 +555,27 @@ require("url-open").setup({
 })
 ```
 
+### Conflicting parsers
+
+Use `conflicts` in the parser config to skip other parsers in the same buffer:
+
+```lua
+require("url-open").setup({
+    parsers = {
+        my_java = {
+            path = "parsers.my_java",
+            priority = 13,
+            conflicts = { "kotlin" },
+        },
+    },
+})
+```
+
+Conflicts are matched by effective parser name: `name` if set, otherwise the
+key in `parsers`. The higher-priority parser wins; a parser that conflicts with
+an already accepted parser is skipped no matter which side declared the
+conflict. Equal priorities keep config iteration order. Control fields stay in
+the config, never in lazy modules.
 
 ## Lua API
 

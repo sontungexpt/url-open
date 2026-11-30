@@ -30,7 +30,7 @@
 ---@field hl_group? string highlight group for this link; defaults to the configured one
 ---@field row?      integer row the link sits on; defaults to the row being parsed
 
---- A parser is identified by its key in `parsers`.
+--- Implementation fields. Lazy parser modules provide only these.
 ---
 --- Simple case: `pattern` (+ optional `resolve`). Use `parse` for custom
 --- scanning, non-Lua regexes, or merging several match sources. `parse` and
@@ -38,13 +38,23 @@
 ---
 ---@alias url-open.Parser.Pattern string|string[] one Lua pattern or a list of them
 ---@class url-open.Parser
----@field enabled?  boolean|fun(bufnr: integer): boolean|nil whether the parser runs; a function is asked per buffer
----@field priority? number|fun(a: url-open.Parser, b: url-open.Parser, bufnr: integer): boolean lower runs first and wins overlaps; a function returns true when `a` goes before `b`; defaults to 999
----@field config?   table<string, any> free-form options for the parser's own use
----@field path?     string module whose fields are loaded lazily on first access
 ---@field parse?    fun(parser: url-open.Parser, line: string, bufnr: integer, row: integer): url-open.Link[]|nil returns every link found in `line`; owns its ranges
 ---@field pattern?  url-open.Parser.Pattern|fun(parser: url-open.Parser, line: string, bufnr: integer, row: integer): url-open.Parser.Pattern|nil Lua pattern(s) to search `line` with; a function can choose them per line
 ---@field resolve?  fun(parser: url-open.Parser, match: url-open.PatternMatch, bufnr: integer, row: integer): url-open.Link|nil turns a match into a link; nil rejects the match; without it the whole match is the URL
+
+--- A parser config entry, identified by its key in `parsers`.
+---
+--- Control metadata lives here, never in a lazy parser module. A parser that
+--- conflicts with an accepted parser wins only with higher priority, from
+--- either side of the declaration; equal priorities keep config order.
+---
+---@class url-open.ParserSpec : url-open.Parser
+---@field name?      string parser name; defaults to its key in `parsers`
+---@field enabled?   boolean|fun(bufnr: integer): boolean|nil run only when true, or when the function returns true for the buffer; absent means off
+---@field priority?  number|fun(a: url-open.ParserSpec, b: url-open.ParserSpec, bufnr: integer): boolean lower runs first and wins overlaps; a function returns true when `a` goes before `b`; defaults to 999
+---@field config?    table<string, any> free-form options for the parser's own use
+---@field path?      string module whose implementation fields are loaded lazily on first access
+---@field conflicts? string[] parser names skipped when this parser is enabled
 
 ---@class url-open.Config.Excluded
 ---@field filetypes? string[] filetypes where highlighting and opening are off
@@ -64,7 +74,7 @@
 ---@field native_mapping boolean create a native `gx` keymap that opens the URL under the cursor
 ---@field highlight url-open.Config.HighlightGroups highlight settings
 ---@field excluded  url-open.Config.Excluded buffers to skip
----@field parsers   table<string, url-open.Parser|false> parsers by name; `false` disables one
+---@field parsers   table<string, url-open.ParserSpec|false> parsers by name; `false` disables one
 
 --- Highlight options accepted by `setup()` / `override()`.
 ---
@@ -77,4 +87,4 @@
 ---@field native_mapping? boolean see `url-open.Config`
 ---@field highlight? { link?: url-open.HighlightOptions, active?: url-open.HighlightOptions } highlight overrides
 ---@field excluded?  url-open.Config.Excluded buffers to skip
----@field parsers?   table<string, url-open.Parser|false> parser overrides; `false` disables one
+---@field parsers?   table<string, url-open.ParserSpec|false> parser overrides; `false` disables one

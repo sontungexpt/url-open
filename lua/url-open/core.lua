@@ -73,33 +73,32 @@ local state = {
 
 --- Resolve implementation fields of a lazy source on first access.
 ---
---- @param parser url-open.Parser
---- @param key any
---- @return any
-local function lazy_parser_index(parser, key)
-    local path = parser.path
-    if not path then return nil end
+--- @param path string
+--- @return fun(parser: url-open.ParserSpec, key: any): any
+local function lazy_parser_index(path)
+    return function(parser, key)
+        -- No pcall: an invalid source path must be visible to the user.
+        local module = require(path)
 
-    -- No pcall: an invalid source path must be visible to the user.
-    local module = require(path)
+        -- This callback only runs through the attached metatable.
+        local mt = getmetatable(parser)
+        if type(mt) ~= "table" then return nil end
 
-    -- This callback only runs through the attached metatable.
-    local mt = getmetatable(parser)
-    if type(mt) ~= "table" then return nil end
+        mt.__index = module
+        mt.__metatable = path
 
-    mt.__index = module
-    mt.__metatable = path
-
-    return module[key]
+        return module[key]
+    end
 end
 
 --- Attach a lazy metatable to a configured source.
 ---
---- @param parser url-open.Parser
---- @return url-open.Parser
+--- @param parser url-open.ParserSpec
+--- @return url-open.ParserSpec
 local function lazy_parser(parser)
-    if parser.path and not getmetatable(parser) then
-        return setmetatable(parser, { __index = lazy_parser_index })
+    local path = parser.path
+    if path and not getmetatable(parser) then
+        return setmetatable(parser, { __index = lazy_parser_index(path) })
     end
 
     return parser
@@ -108,10 +107,11 @@ end
 --- Whether parser `a` should be processed before parser `b`.
 ---
 --- Numbers sort ascending. A function priority is a comparator receiving both
---- parsers and the current buffer, and returns true when `a` comes first.
+--- config entries and the current buffer, and returns true when `a` comes
+--- first. Metadata is read from the parser entry.
 ---
---- @param a url-open.Parser
---- @param b url-open.Parser
+--- @param a url-open.ParserSpec
+--- @param b url-open.ParserSpec
 --- @param bufnr integer
 --- @return boolean
 local function priority_before(a, b, bufnr)
@@ -124,24 +124,63 @@ end
 
 --- Get enabled parsers sorted by ascending priority.
 ---
---- The lazy metatable is attached before `enabled` and `priority` are read, so
---- values declared inside a source module are honoured from the first call.
+--- Parsers are not enabled implicitly: `enabled` must be true, or be a function
+--- returning true for the buffer. Gate and conflict metadata are read before
+--- lazy metatables are attached. Each enabled parser defaults its `name` to its
+--- key in `parsers`.
+--- The symmetric conflict map is built during that same pass. A parser that
+--- conflicts with an accepted parser is skipped, no matter which side declared
+--- it. Equal priorities keep iteration order. When no enabled parser declares
+--- conflicts, the conflict filter is skipped entirely.
 ---
 --- @param bufnr integer
---- @return url-open.Parser[] parsers
+--- @return url-open.ParserSpec[] parsers
 --- @return integer count
 local function sorted_enabled_parsers(bufnr)
     local result = {}
+    local conflicts_by_name = nil -- created only when a conflict is declared
     local count = 0
 
-    for _, parser in pairs(config.parsers) do
-        if type(parser) == "table" then
+    -- Pass 1: gate parsers, assign names, build the symmetric conflict map,
+    -- and insert enabled parsers in priority order.
+    for key, parser in pairs(config.parsers) do
+        if parser then
+            --- @cast parser url-open.ParserSpec
             local enabled = parser.enabled
 
-            if enabled == nil or enabled == true or (type(enabled) == "function" and enabled(bufnr)) then
+            -- No implicit enable: only true or a passing predicate runs.
+            if enabled == true or (type(enabled) == "function" and enabled(bufnr)) then
+                if not parser.name then parser.name = key end
+                local name = parser.name
+                --- @cast name string
+
+                -- Store both directions so the later filter needs only lookups.
+                local conflict_names = parser.conflicts
+                --- @cast conflict_names string[]|nil
+                if conflict_names then
+                    for conflict_index = 1, #conflict_names do
+                        local other = conflict_names[conflict_index]
+                        conflicts_by_name = conflicts_by_name or {}
+
+                        local own = conflicts_by_name[name]
+                        if not own then
+                            own = {}
+                            conflicts_by_name[name] = own
+                        end
+                        own[other] = true
+
+                        local theirs = conflicts_by_name[other]
+                        if not theirs then
+                            theirs = {}
+                            conflicts_by_name[other] = theirs
+                        end
+                        theirs[name] = true
+                    end
+                end
+
                 local position = count + 1
 
-                -- Equal priorities keep iteration order.
+                -- Insertion sort keeps equal priorities in config iteration order.
                 while position > 1 and priority_before(parser, result[position - 1], bufnr) do
                     result[position] = result[position - 1]
                     position = position - 1
@@ -153,7 +192,33 @@ local function sorted_enabled_parsers(bufnr)
         end
     end
 
-    return result, count
+    -- Fast path: no conflicts declared, so no filter pass is needed.
+    if not conflicts_by_name then
+        return result, count
+    end
+
+    -- Pass 2: walk in priority order; accepting a parser blocks its conflicts.
+    local accepted, blocked, accepted_count = {}, {}, 0
+
+    for index = 1, count do
+        local parser = result[index]
+        local name = parser.name
+        --- @cast name string
+
+        if not blocked[name] then
+            accepted_count = accepted_count + 1
+            accepted[accepted_count] = parser
+
+            local related = conflicts_by_name[name]
+            if related then
+                for other in pairs(related) do
+                    blocked[other] = true
+                end
+            end
+        end
+    end
+
+    return accepted, accepted_count
 end
 
 -- ============================================================================
@@ -247,7 +312,7 @@ end
 --- @param bufnr integer
 --- @param first_row integer
 --- @param last_row integer
---- @param parsers url-open.Parser[]
+--- @param parsers url-open.ParserSpec[]
 --- @param parser_count integer
 --- @param default_hl_group? string
 --- @return url-open.Link[] links
@@ -523,7 +588,7 @@ end
 --- @param bufnr integer
 --- @param first_row integer
 --- @param last_row integer
---- @param parsers url-open.Parser[]
+--- @param parsers url-open.ParserSpec[]
 --- @param parser_count integer
 local function render_links_in_range(bufnr, first_row, last_row, parsers, parser_count)
     Renderer.clear(bufnr, BASE_NAMESPACE, first_row, last_row)
