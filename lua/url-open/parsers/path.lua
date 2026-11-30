@@ -5,12 +5,16 @@
 --- environment variables (`$HOME/file`, `${HOME}/file`, `%VAR%\file`), and
 --- relative paths (`./file`, `../file`, `dir/sub/file`).
 ---
+--- HTML/XML tag spans are ignored, so closing tags such as `</div>` and
+--- attribute values such as `src="/assets/icon.png"` are not local paths.
+---
 --- Links are passed unchanged to `vim.ui.open`, which expands `~/` and `$VAR`
 --- itself. The two forms it does not expand (`~user` and braced/percent env
 --- vars) are normalized here so every supported format opens correctly.
 
 local str_byte, str_find, str_sub = string.byte, string.find, string.sub
 local str_gsub = string.gsub
+local tbl_sort = table.sort
 
 local shared = require("url-open.parsers.shared.util")
 local trim_punctuation = shared.trim_trailing_punctuation
@@ -23,6 +27,9 @@ local COLON = 58
 local SLASH = 47
 local BACKSLASH = 92
 local LBRACE = 123
+local DOUBLE_QUOTE = 34
+local SINGLE_QUOTE = 39
+local GT = 62
 
 local TOKEN_PATTERN = '[^%s<>\'"`]+'
 local QUOTED_PATTERN = '["\'`]([^"\'`]+)["\'`]'
@@ -30,6 +37,64 @@ local QUOTED_PATTERN = '["\'`]([^"\'`]+)["\'`]'
 local ENV_BRACED_PATTERN = "%${([%w_]+)}"
 local ENV_DOLLAR_PATTERN = "%$([%w_]+)"
 local ENV_PERCENT_PATTERN = "%%([%w_]+)%%"
+
+--- Find HTML/XML tag spans, ignoring `>` inside quoted attribute values.
+---
+--- @param line string
+--- @return table[] spans 1-based inclusive `{ start, end }` spans
+--- @return integer count
+local function tag_spans(line)
+	local spans, count = {}, 0
+	local line_len = #line
+	local init = 1
+
+	while init <= line_len do
+		local open = str_find(line, "<", init, true)
+		if not open then break end
+
+		local quote = nil
+		local close = nil
+
+		for pos = open + 1, line_len do
+			local byte = str_byte(line, pos)
+
+			if quote then
+				if byte == quote then quote = nil end
+			elseif byte == DOUBLE_QUOTE or byte == SINGLE_QUOTE then
+				quote = byte
+			elseif byte == GT then
+				close = pos
+				break
+			end
+		end
+
+		if close then
+			count = count + 1
+			spans[count] = { open, close }
+			init = close + 1
+		else
+			init = open + 1
+		end
+	end
+
+	return spans, count
+end
+
+--- Whether `[first, last]` intersects one of the spans.
+---
+--- @param spans table[]
+--- @param count integer
+--- @param first integer 1-based
+--- @param last integer 1-based inclusive
+--- @return boolean
+local function intersects_spans(spans, count, first, last)
+	for index = 1, count do
+		local span = spans[index]
+		if first <= span[2] and last >= span[1] then return true end
+	end
+
+	return false
+end
 
 --- @param byte integer|nil
 --- @return boolean
@@ -330,7 +395,7 @@ end
 return {
 	parse = function(_, line)
 		local links, count = nil, 0
-		local quoted_starts, quoted_ends, quoted_count
+		local skip, skip_count = tag_spans(line)
 
 		-- Quoted paths may contain spaces, so they are handled before the
 		-- whitespace token pass and their tokens are skipped afterwards.
@@ -342,28 +407,30 @@ return {
 
 			init = end_pos + 1
 
-			local path_start, kind, value, prefix_len = find_path(inner)
-			if path_start == 1 then
-				--- @cast kind string
-				--- @cast value string
-				local before = count
+			if not intersects_spans(skip, skip_count, start_pos, end_pos) then
+				local path_start, kind, value, prefix_len = find_path(inner)
+				if path_start == 1 then
+					--- @cast kind string
+					--- @cast value string
+					local before = count
 
-				links, count = add_link(links, count, start_pos, kind, value, prefix_len)
+					links, count = add_link(links, count, start_pos, kind, value, prefix_len)
 
-				if count > before then
-					quoted_count = (quoted_count or 0) + 1
-					quoted_starts = quoted_starts or {}
-					quoted_ends = quoted_ends or {}
-
-					quoted_starts[quoted_count] = start_pos
-					quoted_ends[quoted_count] = end_pos
+					if count > before then
+						skip_count = skip_count + 1
+						skip[skip_count] = { start_pos, end_pos }
+					end
 				end
 			end
 		end
 
-		-- Token scan with a moving pointer through sorted quoted ranges.
+		-- Token scan with a moving pointer through sorted skip spans.
+		if skip_count > 1 then
+			tbl_sort(skip, function(a, b) return a[1] < b[1] end)
+		end
+
 		init = 1
-		local quoted_index = 1
+		local skip_index = 1
 
 		while true do
 			local start_pos, end_pos = str_find(line, TOKEN_PATTERN, init)
@@ -371,17 +438,15 @@ return {
 
 			init = end_pos + 1
 
-			-- Discard quoted ranges that end before this token.
-			while quoted_index <= (quoted_count or 0)
-				and quoted_ends[quoted_index] < start_pos
-			do
-				quoted_index = quoted_index + 1
+			-- Discard spans that end before this token.
+			while skip_index <= skip_count and skip[skip_index][2] < start_pos do
+				skip_index = skip_index + 1
 			end
 
-			-- Only the current quoted range can overlap this token.
-			local overlaps = quoted_index <= (quoted_count or 0)
-				and start_pos <= quoted_ends[quoted_index]
-				and end_pos >= quoted_starts[quoted_index]
+			-- Only the current span can overlap this token.
+			local overlaps = skip_index <= skip_count
+				and start_pos <= skip[skip_index][2]
+				and end_pos >= skip[skip_index][1]
 
 			if not overlaps then
 				local raw = str_sub(line, start_pos, end_pos)

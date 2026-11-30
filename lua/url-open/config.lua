@@ -47,13 +47,6 @@ local config = {
 			priority = 1,
 		},
 
-		-- Any file: local filesystem paths
-		path = {
-			path = "url-open.parsers.path",
-			enabled = true,
-			priority = 2,
-		},
-
 		github = {
 			path = "url-open.parsers.github",
 			enabled = function(bufnr)
@@ -91,8 +84,16 @@ local config = {
 				end
 				return false
 			end,
+			priority = 2,
+		},
+
+		-- Any file: local filesystem paths
+		path = {
+			path = "url-open.parsers.path",
+			enabled = true,
 			priority = 3,
 		},
+
 
 		npm = {
 			path = "url-open.parsers.npm",
