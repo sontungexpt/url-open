@@ -160,6 +160,22 @@ local config = {
 			end,
 			priority = 12,
 		},
+
+		java = {
+			path = "url-open.parsers.java",
+			enabled = function(bufnr)
+				return matches_buffer_name(bufnr, { "pom%.xml$", "build%.gradle$" })
+			end,
+			priority = 13,
+		},
+
+		kotlin = {
+			path = "url-open.parsers.kotlin",
+			enabled = function(bufnr)
+				return matches_buffer_name(bufnr, { "build%.gradle%.kts$", "%.gradle%.kts$" })
+			end,
+			priority = 14,
+		},
 	},
 }
 

@@ -1,9 +1,3 @@
---- Entry point for url-open.
----
---- Nothing is loaded until setup or one of the public helpers is called. This
---- mirrors witch-colors and keeps startup cost close to zero. No commands or
---- mappings are registered by default.
-
 local UrlOpen = {}
 
 --- Setup the plugin.
