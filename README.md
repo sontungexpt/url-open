@@ -14,7 +14,8 @@ Easy to use, easy to configure, easy to extend.
 | --- | --- |
 | ![preview1](./docs/readme/preview1.png) | ![preview2](./docs/readme/preview2.png) |
 
-[Watch the demo (mp4)](./docs/readme/preview.mp4)
+
+https://github.com/user-attachments/assets/f57a29f2-2f32-4250-869a-de24b4311aad
 
 ## Features
 
