@@ -36,7 +36,7 @@ Easy to use, easy to configure, easy to extend.
 -- lazy.nvim
 {
     "sontungexpt/url-open",
-    event = "VeryLazy",
+    lazy = false,     -- load at startup; no lazy loading
     opts = {},         -- passed to require("url-open").setup()
 }
 ```
@@ -541,11 +541,11 @@ copying the v1 config table will not work. Here is how to port your setup.
 },
 ```
 
-**v2** (no command, load on VeryLazy):
+**v2** (load at startup, no lazy loading):
 ```lua
 {
     "sontungexpt/url-open",
-    event = "VeryLazy",
+    lazy = false,
     opts = {},
 },
 ```
