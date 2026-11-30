@@ -1,9 +1,13 @@
 local pairs = pairs
 local api = vim.api
 
+
 local nvim_set_hl = api.nvim_set_hl
 local nvim_buf_set_extmark = api.nvim_buf_set_extmark
 local nvim_buf_clear_namespace = api.nvim_buf_clear_namespace
+
+--- @class url-open.Renderer
+local M = {}
 
 --- @type table<string, vim.api.keyset.highlight>
 local BUILTIN_HIGHLIGHT_GROUPS = {
@@ -31,7 +35,6 @@ api.nvim_create_autocmd("ColorScheme", {
     callback = define_builtin_group,
 })
 
-local M = {}
 
 --- Clear viewport links in a buffer range.
 ---

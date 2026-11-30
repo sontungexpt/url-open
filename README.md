@@ -404,6 +404,15 @@ require("url-open").setup({
 })
 ```
 
+To skip a single buffer at runtime, set a buffer-local flag:
+
+```lua
+vim.b.url_open_disabled = true  -- this buffer is skipped
+vim.b.url_open_disabled = nil   -- resume detection
+```
+
+This is useful in an ftplugin or autocmd for a specific file.
+
 ## Custom parsers
 
 A parser is a plain Lua table. Register it under a key in `parsers`:
@@ -621,7 +630,7 @@ see [Native keymap](#native-keymap) to replace or disable it.
 - With `exact_cursor_match = true`, put the cursor directly on a highlighted
   link. Otherwise the active highlight shows what will open.
 - Check that the buffer is not in `excluded.filetypes`, `excluded.buftypes`, or
-  your `excluded.buffer` function.
+  your `excluded.buffer` function, and that `vim.b.url_open_disabled` is not set.
 - Config changes are applied by `setup()`. With lazy.nvim, edit `opts` and
   restart Neovim.
 - After disabling highlights, call `require("url-open").enable_highlighting()`.

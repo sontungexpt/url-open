@@ -207,6 +207,7 @@ end
 --- @return boolean
 M.is_excluded = function(bufnr)
 	if not api.nvim_buf_is_valid(bufnr) then return true end
+	if vim.b[bufnr].url_open_disabled then return true end
 
 	local excluded = config.excluded
 	if excluded.buftypes and list_contains(excluded.buftypes, api.nvim_get_option_value("buftype", { buf = bufnr })) then return true end
