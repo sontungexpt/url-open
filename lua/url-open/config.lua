@@ -156,7 +156,11 @@ local config = {
 
 		kotlin = {
 			path = "url-open.parsers.kotlin",
-			enabled = { "build%.gradle%.kts$", "%.gradle%.kts$" },
+			enabled = {
+				"build%.gradle%.kts$",
+				"%.gradle%.kts$",
+				"libs?%.versions?%.toml$",
+			},
 			priority = 14,
 		},
 

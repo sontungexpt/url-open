@@ -20,7 +20,7 @@ end
 
 local function coord_link(line)
 	local _, _, pos, group, artifact, close = str_find(line, COORD_PATTERN)
-	if not pos then return {} end
+	if not pos then return nil end
 
 	return {
 		{
@@ -36,10 +36,10 @@ return {
 	parse = function(_, line, bufnr, row)
 		if str_find(line, "<artifactId") then
 			local _, _, pos, artifact = str_find(line, ARTIFACT_PATTERN)
-			if not pos then return {} end
+			if not pos then return nil end
 
 			local group = str_match(line, GROUP_PATTERN) or maven_group(bufnr, row)
-			if not group then return {} end
+			if not group then return nil end
 
 			return {
 				{

@@ -281,7 +281,7 @@ URL fragments; use a file extension or another separator to make it explicit.
 | `composer` | `composer.json` | Packagist packages |
 | `nuget` | `*.csproj`, `*.fsproj`, `*.vbproj`, `packages.config` | NuGet packages |
 | `java` | `pom.xml`, `build.gradle` | Maven Central artifacts |
-| `kotlin` | `build.gradle.kts`, `*.gradle.kts` | Maven Central artifacts |
+| `kotlin` | `build.gradle.kts`, `*.gradle.kts`, `libs.versions.toml` / `lib.versions` | Maven Central / Google Maven / JitPack artifacts and Gradle plugin markers |
 | `nix` | `*.nix`, `flake.lock` | GitHub/GitLab/SourceHut flake refs, `nixpkgs#package`, and `flake.lock` GitHub nodes |
 
 > The `github` parser only runs inside the Neovim config folder

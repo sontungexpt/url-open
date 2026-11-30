@@ -363,19 +363,21 @@ end
 --- @param last_row integer
 --- @param parsers url-open.ParserSpec[]
 --- @param parser_count integer
---- @param default_hl_group? string
 --- @return url-open.Link[] links
 --- @return integer count
-local function collect_links(bufnr, first_row, last_row, parsers, parser_count, default_hl_group)
+local function collect_links(bufnr, first_row, last_row, parsers, parser_count)
     local lines = api.nvim_buf_get_lines(bufnr, first_row, last_row, false)
 
     local links, accepted_by_row = {}, {}
     local link_count = 0
 
-    --- Normalize and accept one candidate. A parser-supplied row is kept,
-    --- otherwise the parsed row is used. Candidates overlapping an accepted link
-    --- are rejected, so earlier parsers (higher priority) win. Wrong parser
-    --- types may error; only invalid values are skipped.
+    --- Accept one candidate. A parser-supplied row is kept, otherwise the
+    --- parsed row is used. Candidates overlapping an accepted link are rejected,
+    --- so earlier parsers (higher priority) win. Wrong parser types may error;
+    --- only invalid values are skipped.
+    ---
+    --- A link's `hl_group` is left untouched: the renderer supplies the group
+    --- for the current pass, so cached parser links can be reused as-is.
     ---
     --- @param candidate url-open.Link
     --- @param row integer 0-based parsed row
@@ -401,8 +403,6 @@ local function collect_links(bufnr, first_row, last_row, parsers, parser_count, 
             if first < other.col_end and last > other.col_start then return end
         end
 
-        if candidate.hl_group == nil then candidate.hl_group = default_hl_group end
-
         link_count = link_count + 1
         links[link_count] = candidate
         accepted[#accepted + 1] = candidate
@@ -418,7 +418,7 @@ local function collect_links(bufnr, first_row, last_row, parsers, parser_count, 
 
                 local parse = parser.parse
                 if parse then
-                    -- `parse` handlers own their ranges and always return an array.
+                    -- `parse` handlers own their ranges and may return nil.
                     local parsed = parse(parser, line, bufnr, row)
                     if parsed then
                         for index = 1, #parsed do
@@ -550,11 +550,10 @@ end
 ---
 --- @param bufnr integer
 --- @param row integer 0-based
---- @param hl_group? string default highlight group for links without one
 --- @param force? boolean skip the cache
 --- @return url-open.Link[] links
 --- @return integer count
-local function row_links(bufnr, row, hl_group, force)
+local function row_links(bufnr, row, force)
     local c = state.cursor
 
     -- Reuse the same table when possible. Keeping object identity lets
@@ -574,7 +573,7 @@ local function row_links(bufnr, row, hl_group, force)
     -- Parse only this row. Parsers may still place a link on another row by
     -- returning `row`; collect_links() handles that case.
     local parsers, parser_count = sorted_enabled_parsers(bufnr)
-    local links, count = collect_links(bufnr, row, row + 1, parsers, parser_count, hl_group)
+    local links, count = collect_links(bufnr, row, row + 1, parsers, parser_count)
 
     -- Sort once here so both highlighting and opening consume the same order.
     if count > 1 then tbl_sort(links, compare_links_by_col_start) end
@@ -620,7 +619,7 @@ local function refresh_cursor_link(force)
         return
     end
 
-    local link = pick_link(row_links(bufnr, row, active.hl_group, force), col)
+    local link = pick_link(row_links(bufnr, row, force), col)
 
     -- Same target as before (the cache keeps object identity): no redraw.
     if not force and link == c.link and c.win == win then return end
@@ -631,7 +630,7 @@ local function refresh_cursor_link(force)
 
     c.win = link and win or nil
     c.link = link
-    if link then Renderer.render(bufnr, CURSOR_NAMESPACE, link) end
+    if link then Renderer.render(bufnr, CURSOR_NAMESPACE, link, active.hl_group) end
 end
 
 -- ============================================================================
@@ -651,8 +650,8 @@ local function render_links_in_range(bufnr, first_row, last_row, parsers, parser
     local l = config.highlight.link
     if l.enabled == false or parser_count == 0 then return end
 
-    local links, count = collect_links(bufnr, first_row, last_row, parsers, parser_count, l.hl_group)
-    if count > 0 then Renderer.render_many(bufnr, BASE_NAMESPACE, links) end
+    local links, count = collect_links(bufnr, first_row, last_row, parsers, parser_count)
+    if count > 0 then Renderer.render_many(bufnr, BASE_NAMESPACE, links, l.hl_group) end
 end
 
 --- Get the visible rows of a window.
@@ -1062,8 +1061,8 @@ function M.open_url_under_cursor()
     local url
 
     if api.nvim_buf_is_loaded(bufnr) and not is_buffer_skipped(bufnr) then
-        -- Same highlight group as the cursor refresh: the cached links are shared.
-        local links = row_links(bufnr, pos[1] - 1, config.highlight.active.hl_group)
+        -- The cursor refresh already cached this row's links.
+        local links = row_links(bufnr, pos[1] - 1)
         local link = pick_link(links, pos[2])
         url = link and link.url
     end

@@ -49,7 +49,7 @@ return {
 		if not is_hub(name) then return nil end
 
 		local prefix = str_find(name, "/", 1, true) and DOCKER_USER_URL or DOCKER_IMAGE_URL
-		local col = match.col_start + pos - 1
+		local col = pos - 1
 		return {
 			col_start = col,
 			col_end = col + #name,

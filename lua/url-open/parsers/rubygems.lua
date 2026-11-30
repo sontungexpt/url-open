@@ -19,7 +19,7 @@ return {
 		name = trim_punctuation(name)
 		if name == "" then return nil end
 
-		local col = match.col_start + pos - 1
+		local col = pos - 1
 		return {
 			col_start = col,
 			col_end = col + #name,

@@ -30,7 +30,7 @@ return {
 		local name = captures[2]
 		--- @cast name string
 
-		local col = match.col_start + pos - 1
+		local col = pos - 1
 		return {
 			col_start = col,
 			col_end = col + #name,

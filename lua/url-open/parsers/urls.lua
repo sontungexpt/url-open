@@ -95,7 +95,10 @@ return {
 		end
 
 		-- Reuse existing arrays when no merge is necessary.
-		if deep_count == 0 then return angle end
+		if deep_count == 0 then
+			if angle_count == 0 then return nil end
+			return angle
+		end
 		if angle_count == 0 then return deep end
 
 		-- Merge both sorted collections without sorting again.

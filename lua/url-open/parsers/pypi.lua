@@ -3,6 +3,9 @@
 local api = vim.api
 local str_byte, str_find, str_match, str_sub = string.byte, string.find, string.match, string.sub
 
+local shared = require("url-open.parsers.shared.util")
+local buffer_scan = shared.create_buffer_scan()
+
 local PYPI_URL = "https://pypi.org/project/"
 
 local REQ_PATTERN = "^%s*()([%w][%w%-_%.]*)%s*[~<>=!;%[@]"
@@ -44,81 +47,55 @@ local function dependency_section(section)
 	return str_find(section, "dependencies", 1, true) ~= nil
 end
 
---- Per-buffer dependency state, valid while `changedtick` is unchanged.
---- Arrays are keyed by 1-based row and describe the state before that row.
---- @type table<integer, { tick: integer, sections: table<integer, string|nil>, arrays: table<integer, true> }>
-local scans = {}
-
-local cleanup_registered = false
-
---- Forget a buffer's scan when the buffer is wiped.
-local function ensure_scan_cleanup()
-	if cleanup_registered then return end
-	cleanup_registered = true
-
-	api.nvim_create_autocmd("BufWipeout", {
-		group = api.nvim_create_augroup("url-open-pypi-scans", { clear = true }),
-		callback = function(args)
-			scans[args.buf] = nil
-		end,
-	})
-end
-
 --- Scan the buffer once for section headers and dependency arrays.
 --- Section at a row includes that row's header; array membership is decided by
 --- earlier rows, so the row is stamped before its own text is processed.
 ---
 --- @param bufnr integer
---- @return table<integer, string|nil> sections
---- @return table<integer, true> arrays rows inside a dependency array
+--- @return { sections: table<integer, string|nil>, arrays: table<integer, true> }
 local function dependency_state(bufnr)
-	local tick = api.nvim_buf_get_changedtick(bufnr)
-	local scan = scans[bufnr]
-	if scan and scan.tick == tick then return scan.sections, scan.arrays end
+	return buffer_scan(bufnr, function()
+		local lines = api.nvim_buf_get_lines(bufnr, 0, -1, false)
+		local sections, arrays = {}, {}
+		local section, array_active, depth = nil, false, 0
 
-	ensure_scan_cleanup()
+		for index = 1, #lines do
+			arrays[index] = array_active or nil
 
-	local lines = api.nvim_buf_get_lines(bufnr, 0, -1, false)
-	local sections, arrays = {}, {}
-	local section, array_active, depth = nil, false, 0
+			local line = lines[index]
+			local found = str_match(line, SECTION_PATTERN)
+			if found then section = found end
+			sections[index] = section
 
-	for index = 1, #lines do
-		arrays[index] = array_active or nil
+			if not array_active and str_find(line, ARRAY_PATTERN) then
+				array_active, depth = true, 1
+				local open = str_find(line, "[", 1, true)
+				line = str_sub(line, open + 1)
+			end
 
-		local line = lines[index]
-		local found = str_match(line, SECTION_PATTERN)
-		if found then section = found end
-		sections[index] = section
-
-		if not array_active and str_find(line, ARRAY_PATTERN) then
-			array_active, depth = true, 1
-			local open = str_find(line, "[", 1, true)
-			line = str_sub(line, open + 1)
-		end
-
-		if array_active then
-			local quote
-			for byte_index = 1, #line do
-				local byte = str_byte(line, byte_index)
-				if quote then
-					if byte == quote then quote = nil end
-				elseif byte == QUOTE_DOUBLE or byte == QUOTE_SINGLE then
-					quote = byte
-				elseif byte == LBRACKET then
-					depth = depth + 1
-				elseif byte == RBRACKET then
-					depth = depth - 1
-					if depth <= 0 then
-						array_active = false
-						break
+			if array_active then
+				local quote
+				for byte_index = 1, #line do
+					local byte = str_byte(line, byte_index)
+					if quote then
+						if byte == quote then quote = nil end
+					elseif byte == QUOTE_DOUBLE or byte == QUOTE_SINGLE then
+						quote = byte
+					elseif byte == LBRACKET then
+						depth = depth + 1
+					elseif byte == RBRACKET then
+						depth = depth - 1
+						if depth <= 0 then
+							array_active = false
+							break
+						end
 					end
 				end
 			end
 		end
-	end
 
-	scans[bufnr] = { tick = tick, sections = sections, arrays = arrays }
-	return sections, arrays
+		return { sections = sections, arrays = arrays }
+	end)
 end
 
 local function add_link(links, count, pos, name)
@@ -136,7 +113,7 @@ end
 return {
 	parse = function (_, line, bufnr, row)
 		local kind = file_kind(bufnr)
-		if not kind then return {} end
+		if not kind then return nil end
 
 		local links, count = {}, 0
 
@@ -146,17 +123,18 @@ return {
 				_, _, pos, name = str_find(line, REQ_END_PATTERN)
 			end
 			count = add_link(links, count, pos, name)
+			if count == 0 then return nil end
 			return links
 		end
 
-		local sections, arrays = dependency_state(bufnr)
+		local scan = dependency_state(bufnr)
 
-		if dependency_section(sections[row + 1]) then
+		if dependency_section(scan.sections[row + 1]) then
 			local _, _, pos, name = str_find(line, KEY_PATTERN)
 			count = add_link(links, count, pos, name)
 		end
 
-		if kind == "toml" and (str_find(line, ARRAY_PATTERN) or arrays[row + 1]) then
+		if kind == "toml" and (str_find(line, ARRAY_PATTERN) or scan.arrays[row + 1]) then
 			local init = 1
 			while true do
 				local start_pos, end_pos, pos, name = str_find(line, QUOTED_PATTERN, init)
@@ -166,6 +144,7 @@ return {
 			end
 		end
 
+		if count == 0 then return nil end
 		return links
 	end,
 }

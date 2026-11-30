@@ -4,6 +4,9 @@ local api = vim.api
 local floor = math.floor
 local str_find, str_match = string.find, string.match
 
+local shared = require("url-open.parsers.shared.util")
+local buffer_scan = shared.create_buffer_scan()
+
 local CRATE_URL = "https://crates.io/crates/"
 
 -- Key characters are `[%w%-_]`, so the name never ends in prose punctuation
@@ -11,32 +14,6 @@ local CRATE_URL = "https://crates.io/crates/"
 local KEY_PATTERN = "^%s*()([%w%-_]+)%s*="
 local SECTION_PATTERN = "^%s*%[([^%]]+)%]"
 
---- Shared result for rows without a link. Callers only read it.
----@type url-open.Link[]
-local EMPTY = {}
-
---- Per-buffer dependency section ranges, valid while `changedtick` is unchanged.
---- Ranges use alternating zero-based inclusive starts and exclusive ends.
----@type table<integer, { tick: integer, ranges: integer[], count: integer }>
-local scans = {}
-
-local cleanup_registered = false
-
---- Forget a buffer's scan when the buffer is wiped.
----
---- Registered on the first scan, so the autocmd exists only once this parser
---- has actually been used.
-local function ensure_scan_cleanup()
-	if cleanup_registered then return end
-	cleanup_registered = true
-
-	api.nvim_create_autocmd("BufWipeout", {
-		group = api.nvim_create_augroup("url-open-cargo-scans", { clear = true }),
-		callback = function(args)
-			scans[args.buf] = nil
-		end,
-	})
-end
 
 --- Whether a section header belongs to a dependency section.
 ---
@@ -57,61 +34,47 @@ end
 --- The nearest section header above a row determines its membership.
 ---
 --- @param bufnr integer
---- @return integer[] ranges alternating inclusive starts and exclusive ends
---- @return integer count number of ranges
+--- @return { ranges: integer[], count: integer }
 local function dependency_ranges(bufnr)
-	local tick = api.nvim_buf_get_changedtick(bufnr)
-	local scan = scans[bufnr]
+	return buffer_scan(bufnr, function()
+		local lines = api.nvim_buf_get_lines(bufnr, 0, -1, false)
+		local ranges = {}
+		local count = 0
+		local in_deps = false
+		local start_row = 0
 
-	if scan and scan.tick == tick then
-		return scan.ranges, scan.count
-	end
+		for index = 1, #lines do
+			local line = lines[index]
 
-	ensure_scan_cleanup()
+			-- Cheap plain check before running the section pattern.
+			if str_find(line, "[", 1, true) then
+				local section = str_match(line, SECTION_PATTERN)
 
-	local lines = api.nvim_buf_get_lines(bufnr, 0, -1, false)
-	local ranges = {}
-	local count = 0
-	local in_deps = false
-	local start_row = 0
+				if section then
+					local next_in_deps = is_dependency_section(section)
 
-	for index = 1, #lines do
-		local line = lines[index]
+					if in_deps and not next_in_deps then
+						count = count + 1
+						ranges[count * 2 - 1] = start_row
+						ranges[count * 2] = index - 1
+					elseif not in_deps and next_in_deps then
+						start_row = index - 1
+					end
 
-		-- Cheap plain check before running the section pattern.
-		if str_find(line, "[", 1, true) then
-			local section = str_match(line, SECTION_PATTERN)
-
-			if section then
-				local next_in_deps = is_dependency_section(section)
-
-				if in_deps and not next_in_deps then
-					count = count + 1
-					ranges[count * 2 - 1] = start_row
-					ranges[count * 2] = index - 1
-				elseif not in_deps and next_in_deps then
-					start_row = index - 1
+					in_deps = next_in_deps
 				end
-
-				in_deps = next_in_deps
 			end
 		end
-	end
 
-	-- Close the final dependency section at the end of the buffer.
-	if in_deps then
-		count = count + 1
-		ranges[count * 2 - 1] = start_row
-		ranges[count * 2] = #lines
-	end
+		-- Close the final dependency section at the end of the buffer.
+		if in_deps then
+			count = count + 1
+			ranges[count * 2 - 1] = start_row
+			ranges[count * 2] = #lines
+		end
 
-	scans[bufnr] = {
-		tick = tick,
-		ranges = ranges,
-		count = count,
-	}
-
-	return ranges, count
+		return { ranges = ranges, count = count }
+	end)
 end
 
 --- Check whether a zero-based row belongs to a dependency section.
@@ -145,11 +108,11 @@ return {
 	parse = function(_, line, bufnr, row)
 		-- Cheap line shape check first; most lines are not `key =` entries.
 		local col, name = str_match(line, KEY_PATTERN)
-		if not col then return EMPTY end
+		if not col then return nil end
 
 		-- Only keys under a dependency section are crate names.
-		local ranges, count = dependency_ranges(bufnr)
-		if not is_dependency_row(ranges, count, row) then return EMPTY end
+		local scan = dependency_ranges(bufnr)
+		if not is_dependency_row(scan.ranges, scan.count, row) then return nil end
 
 		col = col - 1
 

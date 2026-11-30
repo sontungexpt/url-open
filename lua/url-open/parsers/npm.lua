@@ -1,8 +1,10 @@
 --- npm package names in package.json dependency sections.
 
 local api = vim.api
-local type = type
 local str_find, str_match = string.find, string.match
+
+local shared = require("url-open.parsers.shared.util")
+local buffer_scan = shared.create_buffer_scan()
 
 local NPM_URL = "https://www.npmjs.com/package/"
 
@@ -17,28 +19,6 @@ local DEPENDENCY_SECTIONS = {
 	overrides = true,
 }
 
---- Shared result for rows without a link. Callers only read it.
-local EMPTY = {}
-
---- Per-buffer scan result, valid while `changedtick` is unchanged.
---- @type table<integer, { tick: integer, rows: table<integer, true> }>
-local scans = {}
-
-local cleanup_registered = false
-
---- Forget a buffer's scan when the buffer is wiped.
----
---- Registered on the first scan, so the autocmd exists only once this parser
---- has actually been used.
-local function ensure_scan_cleanup()
-	if cleanup_registered then return end
-	cleanup_registered = true
-
-	api.nvim_create_autocmd("BufWipeout", {
-		group = api.nvim_create_augroup("url-open-npm-scans", { clear = true }),
-		callback = function(args) scans[args.buf] = nil end,
-	})
-end
 
 --- Scan the whole buffer once and record which rows sit directly inside a
 --- dependency section (`{ "dependencies": { <here> } }`, brace depth 2).
@@ -49,46 +29,41 @@ end
 --- @param bufnr integer
 --- @return table<integer, true> rows keyed by 1-based row
 local function dependency_rows(bufnr)
-	local tick = api.nvim_buf_get_changedtick(bufnr)
-	local scan = scans[bufnr]
-	if scan and scan.tick == tick then return scan.rows end
+	return buffer_scan(bufnr, function()
+		local lines = api.nvim_buf_get_lines(bufnr, 0, -1, false)
+		local rows = {}
+		local depth = 0
+		local in_section = false
 
-	ensure_scan_cleanup()
+		for index = 1, #lines do
+			local line = lines[index]
 
-	local lines = api.nvim_buf_get_lines(bufnr, 0, -1, false)
-	local rows = {}
-	local depth = 0
-	local in_section = false
+			-- State before this line decides whether the line is an entry.
+			if in_section and depth == 2 then rows[index] = true end
 
-	for index = 1, #lines do
-		local line = lines[index]
-
-		-- State before this line decides whether the line is an entry.
-		if in_section and depth == 2 then rows[index] = true end
-
-		-- A section can only start on a line at the top object level.
-		if not in_section and depth == 1 then
-			local name = str_match(line, SECTION_PATTERN)
-			if name and DEPENDENCY_SECTIONS[name] then in_section = true end
-		end
-
-		-- Most lines have no braces; skip counting for them.
-		if str_find(line, "[{}]") then
-			for byte_index = 1, #line do
-				local byte = line:byte(byte_index)
-				if byte == 123 then
-					depth = depth + 1
-				elseif byte == 125 then
-					depth = depth - 1
-				end
+			-- A section can only start on a line at the top object level.
+			if not in_section and depth == 1 then
+				local name = str_match(line, SECTION_PATTERN)
+				if name and DEPENDENCY_SECTIONS[name] then in_section = true end
 			end
 
-			if in_section and depth <= 1 then in_section = false end
-		end
-	end
+			-- Most lines have no braces; skip counting for them.
+			if str_find(line, "[{}]") then
+				for byte_index = 1, #line do
+					local byte = line:byte(byte_index)
+					if byte == 123 then
+						depth = depth + 1
+					elseif byte == 125 then
+						depth = depth - 1
+					end
+				end
 
-	scans[bufnr] = { tick = tick, rows = rows }
-	return rows
+				if in_section and depth <= 1 then in_section = false end
+			end
+		end
+
+		return rows
+	end)
 end
 
 --- @type url-open.Parser
@@ -96,9 +71,9 @@ return {
 	parse = function(_, line, bufnr, row)
 		-- Cheap line shape check first; most lines are not `"name"` entries.
 		local pos, name = str_match(line, ENTRY_PATTERN)
-		if not pos then return EMPTY end
+		if not pos then return nil end
 
-		if not dependency_rows(bufnr)[row + 1] then return EMPTY end
+		if not dependency_rows(bufnr)[row + 1] then return nil end
 
 		local col = pos - 1
 		return {

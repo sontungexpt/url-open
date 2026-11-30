@@ -49,13 +49,15 @@ end
 
 --- Render one viewport link.
 ---
---- A missing `hl_group` disables the highlight.
+--- `default_hl_group` is used when the link does not set its own `hl_group`.
+--- A missing final group disables the highlight.
 ---
 --- @param bufnr integer
 --- @param namespace integer
 --- @param link url-open.Link
-function M.render(bufnr, namespace, link)
-    local hl_group = link.hl_group
+--- @param default_hl_group? string
+function M.render(bufnr, namespace, link, default_hl_group)
+    local hl_group = link.hl_group or default_hl_group
     if not hl_group then return end
 
     nvim_buf_set_extmark(bufnr, namespace, link.row, link.col_start, {
@@ -70,9 +72,10 @@ end
 --- @param bufnr integer
 --- @param namespace integer
 --- @param links url-open.Link[]
-function M.render_many(bufnr, namespace, links)
+--- @param default_hl_group? string
+function M.render_many(bufnr, namespace, links, default_hl_group)
     for index = 1, #links do
-        M.render(bufnr, namespace, links[index])
+        M.render(bufnr, namespace, links[index], default_hl_group)
     end
 end
 
