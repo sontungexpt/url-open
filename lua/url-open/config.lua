@@ -43,7 +43,7 @@ end
 
 ---@type url-open.Config
 local config = {
-	open_only_on_url = false,
+	exact_cursor_match = true,
 
 	highlight = {
 		link = {

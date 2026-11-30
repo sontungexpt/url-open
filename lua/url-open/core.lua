@@ -350,7 +350,7 @@ end
 --- @return url-open.Link|nil
 local function pick_link(links, col)
     local count = #links
-    local only_on_url = config.open_only_on_url
+    local only_on_url = config.exact_cursor_match
 
     for index = 1, count do
         local link = links[index]
