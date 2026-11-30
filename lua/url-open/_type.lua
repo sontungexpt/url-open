@@ -2,14 +2,20 @@
 --- All columns are 0-based byte offsets, all rows are 0-based buffer rows.
 
 
---- One match of a Lua pattern in a line. Handlers get the whole match only;
---- a parser needing a part of it re-parses `value` inside `resolve`.
+--- One match of a Lua pattern in a line. Handlers get the whole match and every
+--- capture. `captures` is always a table; `n` is 0 when the pattern has no
+--- captures. Empty captures `()` are position numbers, normal captures are
+--- strings, and unmatched optional captures are nil.
+---
+---@alias url-open.PatternMatch.Capture string|integer|nil
+---@alias url-open.PatternMatch.Captures { n: integer, [integer]: url-open.PatternMatch.Capture }
 ---
 ---@class url-open.PatternMatch
 ---@field col_start integer first byte of the match (inclusive)
 ---@field col_end   integer byte after the match (exclusive)
 ---@field value     string the matched text
 ---@field pattern   string the Lua pattern that produced the match
+---@field captures  url-open.PatternMatch.Captures captures in pattern order; `n` is authoritative
 
 --- A link produced by a parser. Pattern-only parsers get `col_start`,
 --- `col_end` and `url` from the match; `resolve` and `parse` must set them.
@@ -26,9 +32,9 @@
 
 --- A parser is identified by its key in `parsers`.
 ---
---- Simple case: `pattern` (+ optional `resolve`). Use `parse` when one line
---- can yield several links or needs custom ranges. `parse` and `pattern`
---- are independent: when both are set, both run and may produce links.
+--- Simple case: `pattern` (+ optional `resolve`). Use `parse` for custom
+--- scanning, non-Lua regexes, or merging several match sources. `parse` and
+--- `pattern` are independent: when both are set, both run and may produce links.
 ---
 ---@alias url-open.Parser.Pattern string|string[] one Lua pattern or a list of them
 ---@class url-open.Parser

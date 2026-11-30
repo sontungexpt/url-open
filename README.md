@@ -418,24 +418,36 @@ If both are set, both run and their results are combined.
 
 ### Parser fields
 
+The canonical type declarations live in `lua/url-open/_type.lua`.
+
 | Field | Type | Purpose |
 | --- | --- | --- |
-| `enabled?` | `boolean` \| `fun(bufnr): boolean` | Whether the parser runs. A function is called per buffer to decide (e.g. only on certain filenames). Defaults to `true`. |
-| `priority?` | `number` \| `fun(a, b, bufnr): boolean` | Lower runs first and wins overlapping matches. Defaults to `999`. |
-| `config?` | `table` | Free-form options passed to your parser (unused by `url-open` itself). |
+| `enabled?` | `boolean` \| `fun(bufnr: integer): boolean\|nil` | Whether the parser runs. A function is called per buffer to decide. Defaults to `true`. |
+| `priority?` | `number` \| `fun(a: Parser, b: Parser, bufnr: integer): boolean` | Lower runs first and wins overlapping matches. Defaults to `999`. |
+| `config?` | `table<string, any>` | Free-form options passed to your parser (unused by `url-open` itself). |
 | `path?` | `string` | Lazy require path to a parser module. The module is loaded on first use. |
-| `pattern?` | `string` \| `string[]` \| `fun(): ...` | Lua pattern(s) to search each line with. |
-| `resolve?` | `fun(parser, match, bufnr, row): Link\|nil` | Turns one `pattern` match into a `Link`. Return `nil` to ignore it. |
-| `parse?` | `fun(parser, line, bufnr, row): Link[]\|nil` | Full control: return every link found in `line`. |
+| `pattern?` | `string` \| `string[]` \| `fun(parser: Parser, line: string, bufnr: integer, row: integer): string\|string[]\|nil` | Lua pattern(s) to search each line with. |
+| `resolve?` | `fun(parser: Parser, match: PatternMatch, bufnr: integer, row: integer): Link\|nil` | Turns one `pattern` match into a `Link`. Return `nil` to ignore it. |
+| `parse?` | `fun(parser: Parser, line: string, bufnr: integer, row: integer): Link[]\|nil` | Full control: return every link found in `line`. |
 
 ### Match (`PatternMatch`) and link (`Link`) shapes
 
-`resolve` receives a match with whole-match text (no captures):
+`resolve` receives the whole match text and every pattern capture:
 
 ```lua
 --- match
-{ col_start = 0, col_end = 8, value = "PROJ-123", pattern = "%f[%w]..." }
+{
+    col_start = 0,
+    col_end = 8,
+    value = "PROJ-123",
+    pattern = "%f[%w][A-Z]+%-%d+%f[%W]",
+    captures = { n = 1, [1] = "PROJ-123" },
+}
 ```
+
+`captures` is always present; `captures.n` is `0` when the pattern has no captures.
+Empty captures `()` are position numbers, normal captures are strings, and
+unmatched optional captures are `nil`; use `captures.n` as the exact count.
 
 Your `parse` or `resolve` must return a link:
 

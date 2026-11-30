@@ -6,6 +6,7 @@ local sort = table.sort
 
 local vim = vim
 local api, fn, defer_fn = vim.api, vim.fn, vim.defer_fn
+local tbl_pack = table.pack or vim.F.pack_len
 
 local M = {}
 
@@ -159,13 +160,43 @@ end
 -- Matching
 -- ============================================================================
 
---- Find every non-empty match of the given Lua patterns in a line.
+--- Build one match record, preserving every capture returned by `str_find`.
 ---
---- Matches stay intentionally simple: without `resolve`, the whole match is
---- the URL; with one, the resolver owns the returned link.
+--- `captures` is always present; `captures.n` is 0 when the pattern has no
+--- captures. Empty captures `()` are numbers, normal captures are strings, and
+--- unmatched optional captures are nil.
 ---
 --- @param str string
---- @param patterns url-open.Patterns
+--- @param pattern string
+--- @param start_pos integer|nil
+--- @param end_pos integer|nil
+--- @vararg url-open.PatternMatch.Capture
+--- @return url-open.PatternMatch|nil
+local function make_match(str, pattern, start_pos, end_pos, ...)
+    if not start_pos then return nil end
+    --- @cast start_pos integer
+    --- @cast end_pos integer
+
+    --- @type url-open.PatternMatch.Captures
+    local captures = tbl_pack(...)
+
+    --- @type url-open.PatternMatch
+    return {
+        col_start = start_pos - 1,
+        col_end = end_pos,
+        value = str_sub(str, start_pos, end_pos),
+        pattern = pattern,
+        captures = captures,
+    }
+end
+
+--- Find every non-empty match of the given Lua patterns in a line.
+---
+--- Matches keep the whole text and every capture: without `resolve`, the whole
+--- match is the URL; with one, the resolver owns the returned link.
+---
+--- @param str string
+--- @param patterns url-open.Parser.Pattern
 --- @return url-open.PatternMatch[]|nil
 --- @return integer count
 local function find_pattern_matches(str, patterns)
@@ -188,22 +219,16 @@ local function find_pattern_matches(str, patterns)
             local init = 1
 
             while init <= str_len + 1 do
-                local start_pos, end_pos = str_find(str, pattern, init)
-                if not start_pos then break end
-                --- @cast end_pos integer
+                local match = make_match(str, pattern, str_find(str, pattern, init))
+                if not match then break end
 
-                if end_pos >= start_pos then
+                if match.col_end >= match.col_start + 1 then
                     count = count + 1
                     matches = matches or {}
-                    matches[count] = {
-                        col_start = start_pos - 1,
-                        col_end = end_pos,
-                        value = str_sub(str, start_pos, end_pos),
-                        pattern = pattern,
-                    }
-                    init = end_pos + 1
+                    matches[count] = match
+                    init = match.col_end + 1
                 else
-                    init = start_pos + 1
+                    init = match.col_start + 2
                 end
 
                 if anchored then break end
