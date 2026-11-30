@@ -21,7 +21,7 @@ https://github.com/user-attachments/assets/f57a29f2-2f32-4250-869a-de24b4311aad
 
 - 🔗 **Highlights as you type** — see what the cursor would open before you press the key
 - 🌐 **Deep URL detection** — schemes, `<...>` autolinks, Markdown links, and nested parentheses in any file
-- 📦 **Package-aware** — GitHub, npm, Homebrew, Cargo, RubyGems, Docker, PyPI, Go, Composer, NuGet, Java, and Kotlin
+- 📦 **Package-aware** — GitHub, npm, Homebrew, Cargo, RubyGems, Docker, PyPI, Go, Composer, NuGet, Java, Kotlin, and Nix flake refs/packages
 - 📁 **Local paths** — `~/file`, absolute, Windows drive/UNC, env-var, and relative paths
 - 🎯 **Cursor control** — exact match or the familiar next-link-on-the-row behavior
 - ⌨️ **Native `gx`** — created by default; disable it and bind your own if you prefer
@@ -274,6 +274,7 @@ URL fragments; use a file extension or another separator to make it explicit.
 | `nuget` | `*.csproj`, `*.fsproj`, `*.vbproj`, `packages.config` | NuGet packages |
 | `java` | `pom.xml`, `build.gradle` | Maven Central artifacts |
 | `kotlin` | `build.gradle.kts`, `*.gradle.kts` | Maven Central artifacts |
+| `nix` | `*.nix`, `flake.lock` | GitHub/GitLab/SourceHut flake refs, `nixpkgs#package`, and `flake.lock` GitHub nodes |
 
 > The `github` parser only runs inside the Neovim config folder
 > (`XDG_CONFIG_HOME/nvim`, or `%LOCALAPPDATA%\nvim` on Windows) and the Zsh

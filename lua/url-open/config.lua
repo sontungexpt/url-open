@@ -179,6 +179,14 @@ local config = {
 			priority = 14,
 		},
 
+		nix = {
+			path = "url-open.parsers.nix",
+			enabled = function(bufnr)
+				return matches_buffer_name(bufnr, { "%.nix$", "flake%.lock$" })
+			end,
+			priority = 16,
+		},
+
 		path = {
 			path = "url-open.parsers.path",
 			enabled = true,
