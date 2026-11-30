@@ -17,6 +17,11 @@ local M = {}
 -- Buffer predicates used by parser `enabled` fields
 -- ============================================================================
 
+--- Matches the buffer name against a list of patterns.
+---
+--- @param bufnr number
+--- @param name_patterns string|string[]
+--- @return boolean
 local function matches_buffer_name(bufnr, name_patterns)
 	if not api.nvim_buf_is_valid(bufnr) then return false end
 
@@ -43,7 +48,7 @@ end
 
 ---@type url-open.Config
 local config = {
-	exact_cursor_match = true,
+	exact_cursor_match = false,
 
 	highlight = {
 		link = {
@@ -72,7 +77,24 @@ local config = {
 		github = {
 			path = "url-open.parsers.github",
 			enabled = function(bufnr)
-				return matches_buffer_name(bufnr, { "%.lua$", "%.vim$", "%.md$" })
+				local home = vim.env.HOME or vim.env.USERPROFILE or ""
+				home = home:gsub("[/\\]+$", "")
+
+				local xdg = vim.env.XDG_CONFIG_HOME or (home ~= "" and home .. "/.config" or "")
+				xdg = xdg:gsub("[/\\]+$", "")
+
+				local zsh = vim.env.ZDOTDIR or (xdg ~= "" and xdg .. "/zsh" or "")
+				zsh = zsh:gsub("[/\\]+$", "")
+
+				local localdata = vim.env.LOCALAPPDATA or (home ~= "" and home .. "/AppData/Local" or "")
+				localdata = localdata:gsub("[/\\]+$", "")
+
+				local patterns = {}
+				if xdg ~= "" then patterns[#patterns + 1] = "^" .. vim.pesc(xdg):gsub("[/\\]", "[/\\]") .. "[/\\]nvim[/\\]" end
+				if localdata ~= "" then patterns[#patterns + 1] = "^" .. vim.pesc(localdata):gsub("[/\\]", "[/\\]") .. "[/\\]nvim[/\\]" end
+				if zsh ~= "" then patterns[#patterns + 1] = "^" .. vim.pesc(zsh):gsub("[/\\]", "[/\\]") .. "[/\\]" end
+
+				return matches_buffer_name(bufnr, patterns)
 			end,
 			priority = 3,
 		},
@@ -81,11 +103,6 @@ local config = {
 			path = "url-open.parsers.npm",
 			enabled = function(bufnr) return matches_buffer_name(bufnr, "package%.json$") end,
 			priority = 4,
-			config = {
-				excluded_names = {
-					"name", "version", "proxy", "license", "private", "description",
-				},
-			},
 		},
 
 		brew = {
@@ -114,6 +131,34 @@ local config = {
 				return matches_buffer_name(bufnr, { "Dockerfile$", "Containerfile$" })
 			end,
 			priority = 8,
+		},
+
+		pypi = {
+			path = "url-open.parsers.pypi",
+			enabled = function(bufnr)
+				return matches_buffer_name(bufnr, { "requirements.*%.txt$", "pyproject%.toml$", "Pipfile$" })
+			end,
+			priority = 9,
+		},
+
+		go = {
+			path = "url-open.parsers.go",
+			enabled = function(bufnr) return matches_buffer_name(bufnr, "go%.mod$") end,
+			priority = 10,
+		},
+
+		composer = {
+			path = "url-open.parsers.composer",
+			enabled = function(bufnr) return matches_buffer_name(bufnr, "composer%.json$") end,
+			priority = 11,
+		},
+
+		nuget = {
+			path = "url-open.parsers.nuget",
+			enabled = function(bufnr)
+				return matches_buffer_name(bufnr, { "%.csproj$", "%.fsproj$", "%.vbproj$", "packages%.config$" })
+			end,
+			priority = 12,
 		},
 	},
 }

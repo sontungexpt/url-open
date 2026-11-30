@@ -1,161 +1,204 @@
 # url-open
 
-Open URLs from Neovim without netrw. `url-open` detects URL candidates in the
-visible part of a buffer, highlights them with extmarks, and opens the URL
-chosen by the cursor with your system browser.
+Open URLs from Neovim without netrw. Put the cursor on a highlighted link and
+press your own keymap. `url-open` passes the link to `vim.ui.open`, so your
+system browser handles it.
 
 <p align="center">
   <img src="https://img.shields.io/badge/neovim-0.10+-green" alt="Neovim">
 </p>
 
-## What it does
+No commands or mappings are added by default. You decide how to trigger it.
 
-- Highlights explicit schemes (`https://`, `ftp://`, `file://`, `ssh://`, ...),
-  `user@host.tld:` URLs, `<...>` autolinks, and Markdown links with one `urls`
-  parser
-- Opens `owner/repo` references such as `Plug 'nvim-lua/plenary.nvim'`
-- Opens npm, Homebrew, Cargo, RubyGems, and Docker package references
-- Lets users add their own parsers through the same Lua API
-- Renders only the visible viewport and refreshes only dirty row ranges
+## Features
+
+- 🔗 **Highlights links as you type** — see what the cursor would open
+- 🌐 **Understands normal URLs** — `https://`, `ftp://`, `file://`, `ssh://`,
+  `git://`, `<...>` autolinks, and Markdown links
+- 📦 **Opens package references** — GitHub, npm, Homebrew, Cargo, RubyGems,
+  Docker, PyPI, Go, Composer, and NuGet
+- 🎯 **Cursor control** — open only when the cursor is on a link, or let it pick
+  the next one on the line
+- ⌨️ **Your keymap** — no default mapping to fight with
+- 🧩 **Custom parsers** — teach it your own ticket, issue, or docs links
+- ⚡ **Lightweight** — parser code loads only when needed
+
+## Requirements
+
+- Neovim 0.10+
 
 ## Installation
+
+### lazy.nvim
 
 ```lua
 {
   "sontungexpt/url-open",
   event = "VeryLazy",
-  config = function()
-    require("url-open").setup({})
-  end,
+  opts = {}, -- applies the defaults and starts highlighting
 }
 ```
 
-## Architecture
+### vim.pack (Neovim 0.12+)
 
-The plugin is organized like `witch-colors`:
+```lua
+vim.pack.add({
+  { src = "https://github.com/sontungexpt/url-open" },
+})
 
-- `config.lua` holds defaults, read-only `current`, deep `override`, buffer
-  exclusion rules, and all source metadata (`path`, `enabled`, `priority`,
-  `config`).
-- `core.lua` lazily loads sources, sorts them by priority, tracks dirty row
-  intervals, clips them to the visible viewport, manages buffer/window
-  attachments, and opens URLs.
-- Buffer text changes are tracked with `api.nvim_buf_attach` (`on_lines`,
-  `on_reload`, `on_detach`). Viewport changes are handled by window autocmds.
-- `renderer.lua` owns the namespaces and extmark highlight groups. Main URL
-  marks and the cursor mark use separate namespaces. Highlight attributes use
-  witch-colors-style bit masks and escaped, stable group names; colors are
-  resolved through `nvim_get_color_by_name()` and cached.
-- `parsers/*.lua` contains one lazy URL source per file. Shared parser helpers
-  live in `parsers/shared/util.lua` and are loaded with the first source.
-- `require("url-open")` itself loads no other plugin modules; `config.lua`,
-  `core.lua`, and `renderer.lua` are required only when used.
+require("url-open").setup({})
+```
 
-## Configuration
+## Add a keymap
 
-URLs are opened with `vim.ui.open` only.
+`url-open` does not create one for you. A familiar choice is `gx`:
 
-Defaults:
+```lua
+vim.keymap.set("n", "gx", function()
+  require("url-open").open_url_under_cursor()
+end, { desc = "Open URL under cursor" })
+```
+
+Pick any key you like. Highlighting starts after `setup()` and updates
+automatically.
+
+## What it opens
+
+| Text in your buffer | Opens |
+| --- | --- |
+| `https://example.com/docs` | `https://example.com/docs` |
+| `<https://example.com>` | `https://example.com` |
+| `[docs](https://example.com)` | `https://example.com` |
+| `Plug 'nvim-lua/plenary.nvim'` | `https://github.com/nvim-lua/plenary.nvim` |
+| `"lodash"` in `package.json` dependencies | `https://www.npmjs.com/package/lodash` |
+| `brew "jq"` in a Brewfile | `https://formulae.brew.sh/formula/jq` |
+| `serde = "1"` under `[dependencies]` in `Cargo.toml` | `https://crates.io/crates/serde` |
+| `gem "rails"` in a Gemfile | `https://rubygems.org/gems/rails` |
+| `FROM ruby:3.2` in a Dockerfile | `https://hub.docker.com/_/ruby/` |
+| `requests==2.31.0` in `requirements.txt` | `https://pypi.org/project/requests/` |
+| `github.com/foo/bar v1.2.3` in `go.mod` | `https://pkg.go.dev/github.com/foo/bar` |
+| `"laravel/framework"` in `composer.json` require | `https://packagist.org/packages/laravel/framework` |
+| `<PackageReference Include="Newtonsoft.Json" .../>` | `https://www.nuget.org/packages/Newtonsoft.Json/` |
+
+The generic URL parser handles explicit schemes, `<...>` autolinks, and Markdown
+links. Bare text such as `www.example.com` is not treated as a URL.
+
+Package references are file-aware:
+
+- GitHub `owner/repo` references: Neovim config folder
+  (`XDG_CONFIG_HOME/nvim`, or `%LOCALAPPDATA%\nvim` on Windows) and Zsh config
+  folder (`ZDOTDIR`)
+- npm: `package.json`
+- Homebrew: `Brewfile`
+- Cargo: `Cargo.toml`
+- RubyGems: `Gemfile`, `gems.rb`
+- Docker: `Dockerfile`, `Containerfile`
+- PyPI: `requirements*.txt`, `pyproject.toml`, `Pipfile`
+- Go: `go.mod`
+- Composer: `composer.json`
+- NuGet: `*.csproj`, `*.fsproj`, `*.vbproj`, `packages.config`
+
+## Cursor behavior
+
+By default, the cursor picks the link under it, the next link to the right, or
+the last link on the row. This gives `url-open` a familiar `gx` feeling. The
+active highlight always shows what will be opened.
+
+If you want a stricter rule, set `exact_cursor_match = true`. Then a link opens
+only when the cursor is directly on it:
 
 ```lua
 require("url-open").setup({
-  -- When true, a URL opens only if the cursor is inside it.
-  -- When false, the URL under the cursor or the next URL to its right opens.
-  open_only_on_url = false,
-
-  highlight = {
-    base = {
-      enabled = true,
-      hl_group = "UrlOpen",
-    },
-    active = {
-      enabled = true,
-      hl_group = "UrlOpenActive",
-    },
-  },
-
-  excluded = {
-    filetypes = { "NvimTree", "neo-tree", "oil", "TelescopePrompt", "notify" },
-    buftypes = { "terminal", "prompt" },
-    buffer = nil, -- function(bufnr) -> boolean
-  },
-
-  parsers = {
-    urls = {
-      path = "url-open.parsers.urls",
-      enabled = true,
-      priority = 1,
-    },
-  },
+  exact_cursor_match = true,
 })
 ```
 
-Highlighting uses named highlight groups. The plugin defines `UrlOpen` and
-`UrlOpenActive` with `default = true`, so colorschemes and user `highlight`
-commands override them. Set `hl_group` to your own group name to customize the
-base or active URL style:
+## Customize highlights
+
+Two built-in groups are used:
+
+- `UrlOpenLink` — every detected link
+- `UrlOpenActive` — the link the cursor would open
+
+They use `default = true`, so your colorscheme or `vim.api.nvim_set_hl` wins:
 
 ```lua
-vim.api.nvim_set_hl(0, "MyUrl", { fg = "#ff9500", underline = true })
-vim.api.nvim_set_hl(0, "MyUrlActive", { fg = "#0ff0f0", underline = true })
+vim.api.nvim_set_hl(0, "UrlOpenLink", { fg = "#7aa2f7", underline = true })
+vim.api.nvim_set_hl(0, "UrlOpenActive", { fg = "#ff9e64", bold = true, underline = true })
+```
 
+You can also point the plugin at your own groups:
+
+```lua
 require("url-open").setup({
   highlight = {
-    base = { hl_group = "MyUrl" },
+    link = { hl_group = "MyUrl" },
     active = { hl_group = "MyUrlActive" },
   },
 })
 ```
 
-Omit `hl_group` to inherit the configured group. Use `enabled = false` on
-`base` or `active` to disable that style while leaving detection active.
+Set `enabled = false` on `link` or `active` to stop drawing that highlight.
+Detection and opening still work.
 
-### Sources
+## Turn parsers on or off
 
-Each entry under `parsers` accepts:
+Use the parser name as the key. Set it to `false` to disable it:
 
-- `enabled`: `boolean` or `fun(bufnr): boolean|nil`, defaults to `true`
-- `priority`: lower numbers are processed first, or `fun(a, b, bufnr): boolean`
-  to place parser `a` before parser `b`
-- `path`: module loaded lazily on first use
-- `config`: source-specific options
-- `pattern`: Lua pattern(s), or `fun(parser, line, bufnr, row): patterns`
-- `resolve`: turns one match into a link table
-- `parse`: turns one line into an array of link tables; return `{}` for none
-- `false`: disables a built-in source
+```lua
+require("url-open").setup({
+  parsers = {
+    github = false,
+    docker = false,
+  },
+})
+```
 
-The easiest custom handler is `pattern`, with or without `resolve`. Without
-`resolve`, the whole match becomes the URL and its match range becomes
-`col_start` / `col_end`. With `resolve`, the handler receives the whole match as
-`match.value` with `match.col_start` / `match.col_end`. Core does not store
-captures. If a parser needs a smaller part, extract it inside `resolve` with
-`string.match` or `string.sub`. `resolve` must return `col_start`, `col_end`,
-and `url`, or `nil` to reject the match.
+Some parsers accept their own options. For example, you can hide specific npm
+package names:
 
-Built-in sources, in priority order:
+```lua
+require("url-open").setup({
+  parsers = {
+    npm = {
+      config = {
+        excluded_names = { "internal-tool", "legacy-package" },
+      },
+    },
+  },
+})
+```
 
-| Source | File | Purpose |
-| --- | --- | --- |
-| `urls` | `parsers/urls.lua` | deep Vim regex for explicit schemes, `user@host.tld:` URLs, `<...>` autolinks, and Markdown links |
-| `github` | `parsers/github.lua` | `"owner/repo"` references |
-| `npm` | `parsers/npm.lua` | package names in `package.json` |
-| `brew` | `parsers/brew.lua` | formulae and casks in Brewfiles |
-| `cargo` | `parsers/cargo.lua` | dependency names in `Cargo.toml` |
-| `rubygems` | `parsers/rubygems.lua` | gems in `Gemfile` / `gems.rb` |
-| `docker` | `parsers/docker.lua` | images in `Dockerfile` / `Containerfile` |
+Provide the full list you want; parser option lists are not merged.
 
-The `urls` source uses the deep Vim regex plus `<...>` autolinks and Markdown
-links. Bare
-`www.example.com` and `example.com/path` text is not treated as a URL.
+## Skip certain buffers
 
-### Custom parser handler
+By default, highlighting and opening are skipped in file explorers, prompts,
+terminals, and notification buffers. Customize it if needed:
+
+```lua
+require("url-open").setup({
+  excluded = {
+    filetypes = { "NvimTree", "neo-tree", "oil", "TelescopePrompt", "notify" },
+    buftypes = { "terminal", "prompt" },
+    buffer = function(bufnr)
+      return false -- return true to skip this buffer
+    end,
+  },
+})
+```
+
+## Add your own URL format
+
+A small `pattern` plus `resolve` is usually enough. For example, make
+`PROJ-123` open a Jira ticket:
 
 ```lua
 require("url-open").setup({
   parsers = {
     jira = {
       priority = 50,
-      pattern = "%f[%w](%u+%-%d+)%f[%W]",
+      pattern = "%f[%w][A-Z]+%-%d+%f[%W]",
       resolve = function(_, match)
         return {
           col_start = match.col_start,
@@ -168,58 +211,32 @@ require("url-open").setup({
 })
 ```
 
-A link table must include `col_start`, `col_end`, and `url`. Core fills `row`
-with the parsed row when the parser omits it; a parser may return `row` to place
-the link on another row. Built-in parsers that wrap values in quotes or brackets
-do their own extraction inside `resolve`.
+`col_start` and `col_end` are 0-based byte columns of the text to highlight.
+`url` is the link passed to `vim.ui.open`. Return `nil` from `resolve` to ignore
+a match.
 
-A parser `hl_group` replaces `highlight.base` and `highlight.active` for that
-link, including when the cursor is on it. The configured group is used
-only when the parser returns no `hl_group`.
+If one line can produce several links, use `parse` instead of `pattern`.
 
-```lua
-vim.api.nvim_set_hl(0, "JiraUrl", { fg = "#ff9500", underline = true })
+## Lua API
 
-resolve = function(_, match)
-  return {
-    col_start = match.col_start,
-    col_end = match.col_end,
-    url = "https://jira.example.com/browse/" .. match.value,
-    hl_group = "JiraUrl",
-  }
-end
-```
+| Function | What it does |
+| --- | --- |
+| `setup(opts)` | Apply options and start highlighting |
+| `open_url_under_cursor()` | Open the link chosen by the cursor |
+| `enable_highlighting()` | Start highlighting again |
+| `disable_highlighting()` | Stop highlighting and clear the marks |
 
-There is no generic extra-pattern source. To support a new format, define a
-custom parser with `pattern` + `resolve`, or `parse` when one line can produce
-multiple URLs.
+There are no user commands. Define your own command or mapping if you want one.
 
-## Usage
+## If something does not work
 
-No user commands or mappings are registered by default. Highlighting starts
-after `setup()` and refreshing happens automatically. Opening is available
-through the Lua API:
-
-```lua
-local url_open = require("url-open")
-
-url_open.setup({})
-url_open.open_url_under_cursor()
-url_open.disable_highlighting()
-url_open.enable_highlighting()
-```
-
-If you want a command or mapping, define it yourself:
-
-```lua
-vim.keymap.set("n", "gx", function()
-  require("url-open").open_url_under_cursor()
-end)
-```
-
-## Contributing
-
-Pull requests are welcome. For major changes, please open an issue first.
+- Make sure the cursor is actually on a highlighted link when
+  `exact_cursor_match = true`. Otherwise the active highlight shows the link
+  that will open.
+- Check that the buffer is not in `excluded.filetypes`, `excluded.buftypes`, or
+  your `excluded.buffer` function.
+- Call `require("url-open").enable_highlighting()` after disabling it.
+- `url-open` uses `vim.ui.open` only; it has no fallback opener.
 
 ## License
 

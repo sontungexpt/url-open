@@ -21,26 +21,31 @@ local MATCHING_OPEN = {
 	[125] = 123,
 }
 
+--- Whether `closing` has more closers than openers in `value[1..len]`.
 local function unbalanced_bracket(value, len, closing)
 	local opening = MATCHING_OPEN[closing]
-	local open_count, close_count = 0, 0
+	local balance = 0
 
 	for index = 1, len do
 		local byte = str_byte(value, index)
 		if byte == opening then
-			open_count = open_count + 1
+			balance = balance - 1
 		elseif byte == closing then
-			close_count = close_count + 1
+			balance = balance + 1
 		end
 	end
 
-	return close_count > open_count
+	return balance > 0
 end
 
 --- Strip trailing prose punctuation without cutting balanced brackets.
 function Util.trim_trailing_punctuation(value)
 	local original_len = #value
 	local len = original_len
+
+	-- Fast path: most URLs do not end in punctuation. An empty string yields a
+	-- nil byte, which is a valid (missing) key for a read.
+	if not TRAILING_PUNCTUATION[str_byte(value, len)] then return value end
 
 	while len > 0 do
 		local byte = str_byte(value, len)
@@ -57,40 +62,13 @@ function Util.trim_trailing_punctuation(value)
 	return str_sub(value, 1, len)
 end
 
---- Extract only the scheme and host needed for URL validation.
-local function scheme_and_host(value)
-	local colon = str_find(value, ":", 1, true)
-	local scheme
-	local rest = value
+--- Host of an authority (`user@host:port`, `[v6]:port`), or nil when empty.
+local function host_of(authority)
+	-- Greedy `.*@` takes the last '@' that still leaves a non-empty host.
+	local host = str_match(authority, "^.*@(.+)$") or authority
 
-	if colon then
-		local candidate = str_sub(value, 1, colon - 1)
-		if str_match(candidate, "^[%a][%w+%.%-]*$") then
-			scheme = candidate
-			rest = str_sub(value, colon + 1)
-		end
-	end
-
-	local cut = str_find(rest, "#", 1, true) or (#rest + 1)
-	local query = str_find(rest, "?", 1, true)
-	if query and query < cut then cut = query end
-	local before_query = str_sub(rest, 1, cut - 1)
-
-	if str_sub(before_query, 1, 2) ~= "//" then return scheme, nil end
-
-	local boundary = str_find(before_query, "/", 3, true) or (#before_query + 1)
-	local authority = str_sub(before_query, 3, boundary - 1)
-
-	local host = authority
-	for index = #authority, 1, -1 do
-		if str_byte(authority, index) == 64 and index < #authority then
-			host = str_sub(authority, index + 1)
-			break
-		end
-	end
-
-	local len = #host
-	local digit_end = len
+	-- Drop a trailing ":port".
+	local digit_end = #host
 	local has_digits = false
 
 	while digit_end > 0 do
@@ -104,32 +82,43 @@ local function scheme_and_host(value)
 		host = str_sub(host, 1, digit_end - 1)
 	end
 
+	-- Unwrap an IPv6 literal.
 	if str_byte(host, 1) == 91 then
 		local close = str_find(host, "]", 2, true)
 		if close then host = str_sub(host, 2, close - 1) end
 	end
 
-	return scheme, host ~= "" and host or nil
+	return host ~= "" and host or nil
 end
 
 --- Check whether a value has an openable scheme or host.
 function Util.is_openable_url(value, schemes)
 	if value == "" then return false end
 
-	local scheme, host = scheme_and_host(value)
+	local scheme = str_match(value, "^([%a][%w+%.%-]*):")
 
+	-- A scheme decides the result alone; the host is never needed then.
 	if scheme then
-		if type(schemes) == "table" and #schemes > 0 then
-			local lower = str_lower(scheme)
-			for index = 1, #schemes do
-				if lower == str_lower(schemes[index]) then return true end
+		local count = type(schemes) == "table" and #schemes or 0
+		if count == 0 then return true end
+
+		-- Lowercase the scheme once. An exact or already-lowercase entry matches
+		-- without allocating; only mixed-case entries are lowercased.
+		local lower = str_lower(scheme)
+		for index = 1, count do
+			local allowed = schemes[index]
+			if allowed == scheme or allowed == lower or str_lower(allowed) == lower then
+				return true
 			end
-			return false
 		end
-		return true
+		return false
 	end
 
-	return host ~= nil
+	-- Without a scheme only a protocol-relative "//host" URL is openable.
+	local authority = str_match(value, "^//([^/?#]*)")
+	if not authority then return false end
+
+	return host_of(authority) ~= nil
 end
 
 return Util

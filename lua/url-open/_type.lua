@@ -50,7 +50,7 @@
 ---@field hl_group string highlight group used for links without their own `hl_group`
 
 ---@class url-open.Config.HighlightGroups
----@field url    url-open.Config.Highlight every link in the visible rows
+---@field link   url-open.Config.Highlight every link in the visible rows
 ---@field active url-open.Config.Highlight the link the cursor would open
 
 ---@class url-open.Config
@@ -67,6 +67,6 @@
 
 ---@class url-open.Options
 ---@field exact_cursor_match? boolean see `url-open.Config`
----@field highlight? { url?: url-open.HighlightOptions, active?: url-open.HighlightOptions } highlight overrides
+---@field highlight? { link?: url-open.HighlightOptions, active?: url-open.HighlightOptions } highlight overrides
 ---@field excluded?  url-open.Config.Excluded buffers to skip
 ---@field parsers?   table<string, url-open.Parser|false> parser overrides; `false` disables one
