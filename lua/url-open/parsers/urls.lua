@@ -8,7 +8,6 @@ local str_find, str_sub = string.find, string.sub
 local shared = require("url-open.parsers.shared.util")
 local trim_punctuation = shared.trim_trailing_punctuation
 local is_openable_url = shared.is_openable_url
-local make_decoration = shared.make_decoration
 
 local DEEP_PATTERN = [[\v\c%(%(h?ttps?|ftp|file|ssh|git)://|[a-z]+[@][a-z]+[.][a-z]+:)%([&:#*@~%_\-=?!+;/0-9a-z]+%(%([.;/?]|[.][.]+)[&:#*@~%_\-=?!+/0-9a-z]+|:\d+|,%(%(%(h?ttps?|ftp|file|ssh|git)://|[a-z]+[@][a-z]+[.][a-z]+:)@![0-9a-z]+))*|\([&:#*@~%_\-=?!+;/.0-9a-z]*\)|\[[&:#*@~%_\-=?!+;/.0-9a-z]*\]|\{%([&:#*@~%_\-=?!+;/.0-9a-z]*|\{[&:#*@~%_\-=?!+;/.0-9a-z]*\})\})+]]
 local DEEP_REGEX = vim.regex(DEEP_PATTERN)
@@ -18,8 +17,18 @@ local ANGLE_SCHEMES = { "http", "https", "ftp", "mailto", "tel", "data", "ssh", 
 
 local function build(match, raw, offset, schemes)
 	local value = trim_punctuation(raw)
+	if value == "" then return nil end
 	if schemes and not is_openable_url(value, schemes) then return nil end
-	return make_decoration(match, value, offset)
+
+	local col_start = match.col_start + (offset or 0)
+	local col_end = col_start + #value
+	if col_end <= col_start then return nil end
+
+	return {
+		col_start = col_start,
+		col_end = col_end,
+		url = value,
+	}
 end
 
 local function overlaps(match, marks, count)
@@ -56,10 +65,10 @@ return {
 			match.value = str_sub(line, start_col + 1, end_col)
 			match.pattern = DEEP_PATTERN
 
-			local decor = build(match, match.value, 0)
-			if decor then
+			local link = build(match, match.value, 0)
+			if link then
 				deep_count = deep_count + 1
-				deep[deep_count] = decor
+				deep[deep_count] = link
 			end
 
 			init = end_col + 1
@@ -78,10 +87,10 @@ return {
 			match.pattern = ANGLE_PATTERN
 
 			if not overlaps(match, deep, deep_count) then
-				local decor = build(match, str_sub(match.value, 2, -2), 1, ANGLE_SCHEMES)
-				if decor then
+				local link = build(match, str_sub(match.value, 2, -2), 1, ANGLE_SCHEMES)
+				if link then
 					angle_count = angle_count + 1
-					angle[angle_count] = decor
+					angle[angle_count] = link
 				end
 			end
 

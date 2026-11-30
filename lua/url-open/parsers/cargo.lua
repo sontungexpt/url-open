@@ -5,7 +5,6 @@ local str_find = string.find
 
 local shared = require("url-open.parsers.shared.util")
 local trim_punctuation = shared.trim_trailing_punctuation
-local make_decoration = shared.make_decoration
 
 local CRATE_URL = "https://crates.io/crates/"
 
@@ -31,9 +30,15 @@ return {
 		if not pos then return {} end
 
 		local name = trim_punctuation(raw)
-		local match = { col_start = 0, value = line, pattern = KEY_PATTERN }
-		local decor = make_decoration(match, name, pos - 1, CRATE_URL .. name)
-		if not decor then return {} end
-		return { decor }
+		if name == "" then return {} end
+
+		local col = pos - 1
+		return {
+			{
+				col_start = col,
+				col_end = col + #name,
+				url = CRATE_URL .. name,
+			},
+		}
 	end,
 }

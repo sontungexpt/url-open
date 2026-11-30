@@ -6,7 +6,7 @@ local nvim_buf_set_extmark = api.nvim_buf_set_extmark
 local nvim_buf_clear_namespace = api.nvim_buf_clear_namespace
 
 local BUILTIN_HIGHLIGHT_GROUPS = {
-	UrlOpenNormal = { underline = true, default = true },
+	UrlOpenLink = { underline = true, default = true },
 	UrlOpenActive = { fg = "#0ff0f0", underline = true, default = true },
 }
 
@@ -26,7 +26,7 @@ api.nvim_create_autocmd("ColorScheme", {
 
 local M = {}
 
---- Clear viewport decorations in a buffer range.
+--- Clear viewport links in a buffer range.
 ---
 --- @param bufnr integer
 --- @param namespace integer
@@ -37,32 +37,32 @@ function M.clear(bufnr, namespace, start_row, end_row)
 	nvim_buf_clear_namespace(bufnr, namespace, start_row or 0, end_row or -1)
 end
 
---- Render one viewport decoration.
+--- Render one viewport link.
 ---
 --- A missing `hl_group` disables the highlight.
 ---
 --- @param bufnr integer
 --- @param namespace integer
---- @param decoration url-open.Decoration
-function M.render(bufnr, namespace, decoration)
-	local hl_group = decoration.hl_group
+--- @param link url-open.Link
+function M.render(bufnr, namespace, link)
+	local hl_group = link.hl_group
 	if not hl_group then return end
 
-	nvim_buf_set_extmark(bufnr, namespace, decoration.row, decoration.col_start, {
-		end_col = decoration.col_end,
+	nvim_buf_set_extmark(bufnr, namespace, link.row, link.col_start, {
+		end_col = link.col_end,
 		hl_group = hl_group,
 		strict = false,
 	})
 end
 
---- Render many viewport decorations.
+--- Render many viewport links.
 ---
 --- @param bufnr integer
 --- @param namespace integer
---- @param decorations url-open.Decoration[]
-function M.render_many(bufnr, namespace, decorations)
-	for index = 1, #decorations do
-		M.render(bufnr, namespace, decorations[index])
+--- @param links url-open.Link[]
+function M.render_many(bufnr, namespace, links)
+	for index = 1, #links do
+		M.render(bufnr, namespace, links[index])
 	end
 end
 

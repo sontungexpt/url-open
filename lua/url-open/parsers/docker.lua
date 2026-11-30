@@ -4,7 +4,6 @@ local str_find, str_match, str_sub = string.find, string.match, string.sub
 
 local shared = require("url-open.parsers.shared.util")
 local trim_punctuation = shared.trim_trailing_punctuation
-local make_decoration = shared.make_decoration
 
 local DOCKER_USER_URL = "https://hub.docker.com/r/"
 local DOCKER_IMAGE_URL = "https://hub.docker.com/_/"
@@ -46,9 +45,15 @@ return {
 		if not raw then return nil end
 
 		local name = trim_punctuation(raw)
+		if name == "" then return nil end
 		if not is_hub(name) then return nil end
 
 		local prefix = str_find(name, "/", 1, true) and DOCKER_USER_URL or DOCKER_IMAGE_URL
-		return make_decoration(match, name, pos - 1, prefix .. name .. "/")
+		local col = match.col_start + pos - 1
+		return {
+			col_start = col,
+			col_end = col + #name,
+			url = prefix .. name .. "/",
+		}
 	end,
 }

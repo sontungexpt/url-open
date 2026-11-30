@@ -120,8 +120,8 @@ Each entry under `parsers` accepts:
 - `path`: module loaded lazily on first use
 - `config`: source-specific options
 - `pattern`: Lua pattern(s), or `fun(parser, line, bufnr, row): patterns`
-- `resolve`: turns one match into a decoration table
-- `parse`: turns one line into an array of decoration tables; return `{}` for none
+- `resolve`: turns one match into a link table
+- `parse`: turns one line into an array of link tables; return `{}` for none
 - `false`: disables a built-in source
 
 The easiest custom handler is `pattern`, with or without `resolve`. Without
@@ -168,12 +168,13 @@ require("url-open").setup({
 })
 ```
 
-A decoration table must include `col_start`, `col_end`, and `url`. Core always
-supplies `row`. Built-in parsers that wrap values in quotes or brackets do their
-own extraction inside `resolve`.
+A link table must include `col_start`, `col_end`, and `url`. Core fills `row`
+with the parsed row when the parser omits it; a parser may return `row` to place
+the link on another row. Built-in parsers that wrap values in quotes or brackets
+do their own extraction inside `resolve`.
 
 A parser `hl_group` replaces `highlight.base` and `highlight.active` for that
-decoration, including when the cursor is on it. The configured group is used
+link, including when the cursor is on it. The configured group is used
 only when the parser returns no `hl_group`.
 
 ```lua

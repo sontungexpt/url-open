@@ -46,9 +46,9 @@ local config = {
 	open_only_on_url = false,
 
 	highlight = {
-		url = {
+		link = {
 			enabled = true,
-			hl_group = "UrlOpenNormal",
+			hl_group = "UrlOpenLink",
 		},
 		active = {
 			enabled = true,

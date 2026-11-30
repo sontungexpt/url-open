@@ -1,7 +1,7 @@
 --- Small shared mechanics for built-in parsers.
 ---
 --- Parsers import only the helpers they need. This module does not decide URLs,
---- patterns, exclusions, or validation policy.
+--- patterns, exclusions, link ranges, or validation policy.
 
 local type = type
 local str_byte, str_find, str_sub = string.byte, string.find, string.sub
@@ -130,21 +130,6 @@ function Util.is_openable_url(value, schemes)
 	end
 
 	return host ~= nil
-end
-
---- Build a decoration for the highlighted part of a match.
-function Util.make_decoration(match, value, offset, url)
-	if value == "" then return nil end
-
-	local col_start = match.col_start + (offset or 0)
-	local col_end = col_start + #value
-	if col_end <= col_start then return nil end
-
-	return {
-		col_start = col_start,
-		col_end = col_end,
-		url = url or value,
-	}
 end
 
 return Util

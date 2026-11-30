@@ -4,7 +4,6 @@ local str_sub = string.sub
 
 local shared = require("url-open.parsers.shared.util")
 local trim_punctuation = shared.trim_trailing_punctuation
-local make_decoration = shared.make_decoration
 
 local GITHUB_URL = "https://github.com/"
 
@@ -15,6 +14,13 @@ return {
 	},
 	resolve = function (_, match)
 		local repo = trim_punctuation(str_sub(match.value, 2, -2))
-		return make_decoration(match, repo, 1, GITHUB_URL .. repo)
+		if repo == "" then return nil end
+
+		local col = match.col_start + 1
+		return {
+			col_start = col,
+			col_end = col + #repo,
+			url = GITHUB_URL .. repo,
+		}
 	end,
 }

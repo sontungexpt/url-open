@@ -4,9 +4,6 @@ local api = vim.api
 local type, list_contains = type, vim.list_contains
 local str_find = string.find
 
-local shared = require("url-open.parsers.shared.util")
-local make_decoration = shared.make_decoration
-
 local NPM_URL = "https://www.npmjs.com/package/"
 
 local ENTRY_PATTERN = '^%s*"()([%w@%-%._/]+)"'
@@ -60,12 +57,16 @@ return {
 		if not section or depth ~= section_depth + 1 then return {} end
 
 		local _, _, pos, name = str_find(line, ENTRY_PATTERN)
-		if not pos then return {} end
+		if not pos or name == "" then return {} end
 		if list_contains(excluded(parser.config), name) then return {} end
 
-		local match = { col_start = 0, value = line, pattern = ENTRY_PATTERN }
-		local decor = make_decoration(match, name, pos - 1, NPM_URL .. name)
-		if not decor then return {} end
-		return { decor }
+		local col = pos - 1
+		return {
+			{
+				col_start = col,
+				col_end = col + #name,
+				url = NPM_URL .. name,
+			},
+		}
 	end,
 }
