@@ -1,7 +1,2 @@
 test.txt
-
-# Generated ldoc HTML (not needed in repo)
-docs/*.html
-docs/modules/*.html
-docs/topics/*.html
-docs/ldoc.css
+refs/
