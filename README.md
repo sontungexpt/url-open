@@ -432,10 +432,25 @@ You can define it inline, or keep it in its own file and point `path` at it (the
 
 | Approach | Best for | How it works |
 | --- | --- | --- |
-| **`pattern`** (+ `resolve`) | Simple one-link-per-match formats (ticket IDs, issue refs, package names) | `url-open` finds every regex match in the line, then your `resolve` turns each match into a link |
+| **`pattern`** (+ optional `resolve`) | Simple one-link-per-match formats (ticket IDs, issue refs, package names, or text that is already a URL) | `url-open` finds every Lua pattern match in the line. With `resolve`, your function turns each match into a `Link`; without it, the whole match is used as-is as both the URL and the highlighted range |
 | **`parse`** | One line → several links, custom ranges, or context-aware logic (e.g. only inside a `dependencies` section) | You get the whole line and return every `Link` yourself |
 
 If both are set, both run and their results are combined.
+
+`resolve` is optional. When it is omitted, each match is accepted as:
+
+```lua
+{
+    col_start = match.col_start,
+    col_end   = match.col_end,
+    url       = match.value, -- the whole matched text
+}
+```
+
+In other words, a pattern that already matches a full URL needs no resolver at
+all. Add `resolve` only when you need to rewrite the match, use its captures,
+set a custom `hl_group`, move the link to another `row`, or reject a match by
+returning `nil`.
 
 ### Parser fields
 
@@ -454,7 +469,7 @@ inline there or exported by a lazy parser module.
 | `path?` | `string` | Lazy require path to a parser module. The module is loaded on first use. |
 | `conflicts?` | `string[]` | Parser names that cannot run with this parser; higher priority wins. |
 | `pattern?` | `string` \| `string[]` \| `fun(parser: Parser, line: string, bufnr: integer, row: integer): string\|string[]\|nil` | Lua pattern(s) to search each line with. |
-| `resolve?` | `fun(parser: Parser, match: PatternMatch, bufnr: integer, row: integer): Link\|nil` | Turns one `pattern` match into a `Link`. Return `nil` to ignore it. |
+| `resolve?` | `fun(parser: Parser, match: PatternMatch, bufnr: integer, row: integer): Link\|nil` | Turns one `pattern` match into a `Link`. Optional: without it, the whole match becomes the URL. Return `nil` to ignore it. |
 | `parse?` | `fun(parser: Parser, line: string, bufnr: integer, row: integer): Link[]\|nil` | Full control: return every link found in `line`. |
 
 ### Match (`PatternMatch`) and link (`Link`) shapes
