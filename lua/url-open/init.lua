@@ -4,12 +4,12 @@ local UrlOpen = {}
 ---
 --- @param opts? url-open.Options
 function UrlOpen.setup(opts)
+    local Config = require("url-open.config")
 	if opts then
-		require("url-open.config").override(opts)
+		Config.override(opts)
 	end
 
-	local cfg = require("url-open.config").current
-	if cfg.native_mapping then
+	if Config.current.native_mapping then
 		vim.keymap.set("n", "gx", function()
 			require("url-open.core").open_url_under_cursor()
 		end, { desc = "Open URL under cursor" })
