@@ -67,9 +67,8 @@ Press `gx` on a highlighted link to open it. See [Native keymap](#native-keymap)
 ### Default config
 
 The complete defaults are below. You do not need to copy this table — include
-only the keys you want to change. `matches_buffer_name` is an internal helper,
-shown here to document the real file gates. String and string-array `enabled`
-values use that same helper as a shorthand.
+only the keys you want to change. String and string-array `enabled` values are
+Lua patterns matched against the full buffer name.
 
 ```lua
 require("url-open").setup({
@@ -141,94 +140,86 @@ require("url-open").setup({
                     patterns[#patterns + 1] = "^" .. path_pattern(zsh) .. "[/\\]"
                 end
 
-                return matches_buffer_name(bufnr, patterns)
+                local bufname = vim.api.nvim_buf_get_name(bufnr)
+                for i = 1, #patterns do
+                    if string.find(bufname, patterns[i]) then
+                        return true
+                    end
+                end
+                return false
             end,
             priority = 3,
         },
 
         npm = {
             path = "url-open.parsers.npm",
-            enabled = function(bufnr) return matches_buffer_name(bufnr, "package%.json$") end,
+            enabled = "package%.json$",
             priority = 4,
         },
 
         brew = {
             path = "url-open.parsers.brew",
-            enabled = function(bufnr) return matches_buffer_name(bufnr, "Brewfile$") end,
+            enabled = "Brewfile$",
             priority = 5,
         },
 
         cargo = {
             path = "url-open.parsers.cargo",
-            enabled = function(bufnr) return matches_buffer_name(bufnr, "Cargo%.toml$") end,
+            enabled = "Cargo%.toml$",
             priority = 6,
         },
 
         rubygems = {
             path = "url-open.parsers.rubygems",
-            enabled = function(bufnr)
-                return matches_buffer_name(bufnr, { "Gemfile$", "gems%.rb$" })
-            end,
+            enabled = { "Gemfile$", "gems%.rb$" },
             priority = 7,
         },
 
         docker = {
             path = "url-open.parsers.docker",
-            enabled = function(bufnr)
-                return matches_buffer_name(bufnr, { "Dockerfile$", "Containerfile$" })
-            end,
+            enabled = { "Dockerfile$", "Containerfile$" },
             priority = 8,
         },
 
         pypi = {
             path = "url-open.parsers.pypi",
-            enabled = function(bufnr)
-                return matches_buffer_name(bufnr, { "requirements.*%.txt$", "pyproject%.toml$", "Pipfile$" })
-            end,
+            enabled = { "requirements.*%.txt$", "pyproject%.toml$", "Pipfile$" },
             priority = 9,
         },
 
         go = {
             path = "url-open.parsers.go",
-            enabled = function(bufnr) return matches_buffer_name(bufnr, "go%.mod$") end,
+            enabled = "go%.mod$",
             priority = 10,
         },
 
         composer = {
             path = "url-open.parsers.composer",
-            enabled = function(bufnr) return matches_buffer_name(bufnr, "composer%.json$") end,
+            enabled = "composer%.json$",
             priority = 11,
         },
 
         nuget = {
             path = "url-open.parsers.nuget",
-            enabled = function(bufnr)
-                return matches_buffer_name(bufnr, { "%.csproj$", "%.fsproj$", "%.vbproj$", "packages%.config$" })
-            end,
+            enabled = { "%.csproj$", "%.fsproj$", "%.vbproj$", "packages%.config$" },
             priority = 12,
         },
 
         java = {
             path = "url-open.parsers.java",
-            enabled = function(bufnr)
-                return matches_buffer_name(bufnr, { "pom%.xml$", "build%.gradle$" })
-            end,
+            enabled = { "pom%.xml$", "build%.gradle$" },
             priority = 13,
         },
 
         kotlin = {
             path = "url-open.parsers.kotlin",
-            enabled = function(bufnr)
-                return matches_buffer_name(bufnr, { "build%.gradle%.kts$", "%.gradle%.kts$" })
-            end,
+            enabled = { "build%.gradle%.kts$", "%.gradle%.kts$" },
             priority = 14,
         },
 
         nix = {
             path = "url-open.parsers.nix",
-            enabled = function(bufnr)
-                return matches_buffer_name(bufnr, { "%.nix$", "flake%.lock$" })
-            end,
+            enabled = { "%.nix$", "flake%.lock$" },
             priority = 16,
         },
     },
