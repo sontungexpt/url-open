@@ -222,3 +222,5 @@ Notes
   number. urls has priority 1, path has priority 2, other built-ins are 3-14 and 16.
 - Disabling a parser: setup({ parsers = { github = false, path = false } })
 - Custom parsers may be added under setup({ parsers = { myparser = { ... } } }).
+- Gate by filename with enabled = "%.nix$" or { "%.nix$", "flake%.lock$" }.
+  These are Lua patterns matched against the full buffer name.

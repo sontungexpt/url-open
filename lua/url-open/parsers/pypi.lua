@@ -1,7 +1,7 @@
 --- Python package names in requirements files, pyproject.toml, and Pipfile.
 
 local api = vim.api
-local str_find, str_sub = string.find, string.sub
+local str_byte, str_find, str_match, str_sub = string.byte, string.find, string.match, string.sub
 
 local PYPI_URL = "https://pypi.org/project/"
 
@@ -12,6 +12,11 @@ local QUOTED_PATTERN = "[\"']()([%w][%w%-_%.]*)[~<>=!;%[@%s\"]"
 local SECTION_PATTERN = "^%s*%[([^%]]+)%]"
 local ARRAY_PATTERN = "dependencies%s*=%s*%["
 
+local QUOTE_DOUBLE = 34
+local QUOTE_SINGLE = 39
+local LBRACKET = 91
+local RBRACKET = 93
+
 local SKIP = {
 	python = true,
 	Python = true,
@@ -19,19 +24,18 @@ local SKIP = {
 	Python_version = true,
 }
 
-local function file_kind(bufnr)
-	local name = api.nvim_buf_get_name(bufnr)
-	if str_find(name, "requirements.*%.txt$") then return "requirements" end
-	if str_find(name, "pyproject%.toml$") then return "toml" end
-	if str_find(name, "Pipfile$") then return "pipfile" end
+--- @param value string
+--- @param suffix string
+--- @return boolean
+local function ends_with(value, suffix)
+	return #value >= #suffix and str_sub(value, #value - #suffix + 1) == suffix
 end
 
-local function section_at(bufnr, row)
-	for current = row, 0, -1 do
-		local line = api.nvim_buf_get_lines(bufnr, current, current + 1, false)[1] or ""
-		local section = line:match(SECTION_PATTERN)
-		if section then return section end
-	end
+local function file_kind(bufnr)
+	local name = api.nvim_buf_get_name(bufnr)
+	if str_find(name, "requirements", 1, true) and ends_with(name, ".txt") then return "requirements" end
+	if ends_with(name, "pyproject.toml") then return "toml" end
+	if ends_with(name, "Pipfile") then return "pipfile" end
 end
 
 local function dependency_section(section)
@@ -40,37 +44,81 @@ local function dependency_section(section)
 	return str_find(section, "dependencies", 1, true) ~= nil
 end
 
-local function in_array(bufnr, row)
-	local active, depth = false, 0
+--- Per-buffer dependency state, valid while `changedtick` is unchanged.
+--- Arrays are keyed by 1-based row and describe the state before that row.
+--- @type table<integer, { tick: integer, sections: table<integer, string|nil>, arrays: table<integer, true> }>
+local scans = {}
 
-	for current = 0, row - 1 do
-		local line = api.nvim_buf_get_lines(bufnr, current, current + 1, false)[1] or ""
+local cleanup_registered = false
 
-		if not active and str_find(line, ARRAY_PATTERN) then
-			active, depth = true, 1
+--- Forget a buffer's scan when the buffer is wiped.
+local function ensure_scan_cleanup()
+	if cleanup_registered then return end
+	cleanup_registered = true
+
+	api.nvim_create_autocmd("BufWipeout", {
+		group = api.nvim_create_augroup("url-open-pypi-scans", { clear = true }),
+		callback = function(args)
+			scans[args.buf] = nil
+		end,
+	})
+end
+
+--- Scan the buffer once for section headers and dependency arrays.
+--- Section at a row includes that row's header; array membership is decided by
+--- earlier rows, so the row is stamped before its own text is processed.
+---
+--- @param bufnr integer
+--- @return table<integer, string|nil> sections
+--- @return table<integer, true> arrays rows inside a dependency array
+local function dependency_state(bufnr)
+	local tick = api.nvim_buf_get_changedtick(bufnr)
+	local scan = scans[bufnr]
+	if scan and scan.tick == tick then return scan.sections, scan.arrays end
+
+	ensure_scan_cleanup()
+
+	local lines = api.nvim_buf_get_lines(bufnr, 0, -1, false)
+	local sections, arrays = {}, {}
+	local section, array_active, depth = nil, false, 0
+
+	for index = 1, #lines do
+		arrays[index] = array_active or nil
+
+		local line = lines[index]
+		local found = str_match(line, SECTION_PATTERN)
+		if found then section = found end
+		sections[index] = section
+
+		if not array_active and str_find(line, ARRAY_PATTERN) then
+			array_active, depth = true, 1
 			local open = str_find(line, "[", 1, true)
 			line = str_sub(line, open + 1)
 		end
 
-		if active then
+		if array_active then
 			local quote
-			for index = 1, #line do
-				local byte = str_sub(line, index, index)
+			for byte_index = 1, #line do
+				local byte = str_byte(line, byte_index)
 				if quote then
 					if byte == quote then quote = nil end
-				elseif byte == '"' or byte == "'" then
+				elseif byte == QUOTE_DOUBLE or byte == QUOTE_SINGLE then
 					quote = byte
-				elseif byte == "[" then
+				elseif byte == LBRACKET then
 					depth = depth + 1
-				elseif byte == "]" then
+				elseif byte == RBRACKET then
 					depth = depth - 1
-					if depth <= 0 then active = false break end
+					if depth <= 0 then
+						array_active = false
+						break
+					end
 				end
 			end
 		end
 	end
 
-	return active
+	scans[bufnr] = { tick = tick, sections = sections, arrays = arrays }
+	return sections, arrays
 end
 
 local function add_link(links, count, pos, name)
@@ -101,12 +149,14 @@ return {
 			return links
 		end
 
-		if dependency_section(section_at(bufnr, row)) then
+		local sections, arrays = dependency_state(bufnr)
+
+		if dependency_section(sections[row + 1]) then
 			local _, _, pos, name = str_find(line, KEY_PATTERN)
 			count = add_link(links, count, pos, name)
 		end
 
-		if kind == "toml" and (str_find(line, ARRAY_PATTERN) or in_array(bufnr, row)) then
+		if kind == "toml" and (str_find(line, ARRAY_PATTERN) or arrays[row + 1]) then
 			local init = 1
 			while true do
 				local start_pos, end_pos, pos, name = str_find(line, QUOTED_PATTERN, init)

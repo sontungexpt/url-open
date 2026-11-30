@@ -68,7 +68,8 @@ Press `gx` on a highlighted link to open it. See [Native keymap](#native-keymap)
 
 The complete defaults are below. You do not need to copy this table — include
 only the keys you want to change. `matches_buffer_name` is an internal helper,
-shown here to document the real file gates.
+shown here to document the real file gates. String and string-array `enabled`
+values use that same helper as a shorthand.
 
 ```lua
 require("url-open").setup({
@@ -446,7 +447,7 @@ inline there or exported by a lazy parser module.
 | Field | Type | Purpose |
 | --- | --- | --- |
 | `name?` | `string` | Parser name. Defaults to the parser's key in `parsers`; used by `conflicts`. |
-| `enabled?` | `boolean` \| `fun(bufnr: integer): boolean\|nil` | Runs only when `true`, or when the function returns `true` for the buffer. Absent means off. |
+| `enabled?` | `boolean` \| `string` \| `string[]` \| `fun(bufnr: integer): boolean\|nil` | Runs only when `true`, when a Lua pattern matches the buffer name, or when the function returns `true`. Absent means off. |
 | `priority?` | `number` \| `fun(a: ParserSpec, b: ParserSpec, bufnr: integer): boolean` | Lower runs first and wins overlapping matches. Defaults to `999`. |
 | `config?` | `table<string, any>` | Free-form options passed to your parser (unused by `url-open` itself). |
 | `path?` | `string` | Lazy require path to a parser module. The module is loaded on first use. |
@@ -558,7 +559,21 @@ require("url-open").setup({
 
 ### Per-buffer gating with `enabled`
 
-Use `enabled` as a function to run a parser only in certain buffers:
+For simple filename gates, `enabled` accepts a Lua pattern or a list of
+patterns. These are matched against the full buffer name with `string.find`:
+
+```lua
+require("url-open").setup({
+    parsers = {
+        my_nix = {
+            enabled = { "%.nix$", "flake%.lock$" },
+            path = "url-open.parsers.nix",
+        },
+    },
+})
+```
+
+Use a function when you need more control:
 
 ```lua
 require("url-open").setup({

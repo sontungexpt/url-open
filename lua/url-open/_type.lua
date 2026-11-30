@@ -50,7 +50,7 @@
 ---
 ---@class url-open.ParserSpec : url-open.Parser
 ---@field name?      string parser name; defaults to its key in `parsers`
----@field enabled?   boolean|fun(bufnr: integer): boolean|nil run only when true, or when the function returns true for the buffer; absent means off
+---@field enabled?   boolean|string|string[]|fun(bufnr: integer): boolean|nil run only when true, when the buffer name matches a Lua pattern, or when the function returns true; absent means off
 ---@field priority?  number|fun(a: url-open.ParserSpec, b: url-open.ParserSpec, bufnr: integer): boolean lower runs first and wins overlaps; a function returns true when `a` goes before `b`; defaults to 999
 ---@field config?    table<string, any> free-form options for the parser's own use
 ---@field path?      string module whose implementation fields are loaded lazily on first access

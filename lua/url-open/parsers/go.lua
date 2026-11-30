@@ -7,17 +7,61 @@ local GO_URL = "https://pkg.go.dev/"
 
 local BLOCK_PATTERN = "^%s*()([%w%.%-_/!~+]+)%s+v[%w%.%-+]+"
 local LINE_PATTERN = "^%s*require%s+()([%w%.%-_/!~+]+)%s+v[%w%.%-+]+"
+local OPEN_PATTERN = "^%s*require%s*%(%s*$"
+local CLOSE_PATTERN = "^%s*%)"
 
-local function in_require_block(bufnr, row)
+--- Shared result for rows without a link. Callers only read it.
+local EMPTY = {}
+
+--- Per-buffer require-block rows, valid while `changedtick` is unchanged.
+--- Rows are keyed by 1-based line number.
+--- @type table<integer, { tick: integer, rows: table<integer, true> }>
+local scans = {}
+
+local cleanup_registered = false
+
+--- Forget a buffer's scan when the buffer is wiped.
+local function ensure_scan_cleanup()
+	if cleanup_registered then return end
+	cleanup_registered = true
+
+	api.nvim_create_autocmd("BufWipeout", {
+		group = api.nvim_create_augroup("url-open-go-scans", { clear = true }),
+		callback = function(args)
+			scans[args.buf] = nil
+		end,
+	})
+end
+
+--- Scan the buffer once and record which rows sit inside a `require (...)` block.
+--- A row's membership is decided by earlier lines, so the `require (` line and
+--- the closing `)` line behave exactly as they did with a per-row rescan.
+---
+--- @param bufnr integer
+--- @return table<integer, true> rows keyed by 1-based row
+local function require_rows(bufnr)
+	local tick = api.nvim_buf_get_changedtick(bufnr)
+	local scan = scans[bufnr]
+	if scan and scan.tick == tick then return scan.rows end
+
+	ensure_scan_cleanup()
+
+	local lines = api.nvim_buf_get_lines(bufnr, 0, -1, false)
+	local rows = {}
 	local in_block = false
 
-	for current = 0, row - 1 do
-		local line = api.nvim_buf_get_lines(bufnr, current, current + 1, false)[1] or ""
-		if str_find(line, "^%s*require%s*%(%s*$") then in_block = true end
-		if in_block and str_find(line, "^%s*%)") then in_block = false end
+	for index = 1, #lines do
+		local line = lines[index]
+
+		-- Decide this row before processing its own text.
+		if in_block then rows[index] = true end
+
+		if str_find(line, OPEN_PATTERN) then in_block = true end
+		if in_block and str_find(line, CLOSE_PATTERN) then in_block = false end
 	end
 
-	return in_block
+	scans[bufnr] = { tick = tick, rows = rows }
+	return rows
 end
 
 local function links_for(pos, path)
@@ -33,8 +77,8 @@ end
 
 --- @type url-open.Parser
 return {
-	parse = function (_, line, bufnr, row)
-		if in_require_block(bufnr, row) then
+	parse = function(_, line, bufnr, row)
+		if require_rows(bufnr)[row + 1] then
 			local _, _, pos, path = str_find(line, BLOCK_PATTERN)
 			return links_for(pos, path)
 		end

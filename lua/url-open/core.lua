@@ -122,12 +122,41 @@ local function priority_before(a, b, bufnr)
     return (a_priority or 999) < (b_priority or 999)
 end
 
+--- Whether a parser's `enabled` setting opts it in for a buffer.
+---
+--- `true` always enables. A function is called with the buffer number. A string
+--- or string array is matched as a Lua pattern against the buffer name.
+---
+--- @param enabled boolean|string|string[]|fun(bufnr: integer): boolean|nil
+--- @param bufnr integer
+--- @param bufname string
+--- @return boolean
+local function is_parser_enabled(enabled, bufnr, bufname)
+    if enabled == true then return true end
+
+    local enabled_type = type(enabled)
+    if enabled_type == "function" then
+        return enabled(bufnr) == true
+    elseif enabled_type == "string" then
+        return str_find(bufname, enabled) ~= nil
+    elseif enabled_type == "table" then
+        for i = 1, #enabled do
+            local pattern = enabled[i]
+            if type(pattern) == "string" and str_find(bufname, pattern) then
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
 --- Get enabled parsers sorted by ascending priority.
 ---
---- Parsers are not enabled implicitly: `enabled` must be true, or be a function
---- returning true for the buffer. Gate and conflict metadata are read before
---- lazy metatables are attached. Each enabled parser defaults its `name` to its
---- key in `parsers`.
+--- Parsers are not enabled implicitly: `enabled` must be true, a function
+--- returning true, or a buffer-name pattern that matches. Gate and conflict
+--- metadata are read before lazy metatables are attached. Each enabled parser
+--- defaults its `name` to its key in `parsers`.
 --- The symmetric conflict map is built during that same pass. A parser that
 --- conflicts with an accepted parser is skipped, no matter which side declared
 --- it. Equal priorities keep iteration order. When no enabled parser declares
@@ -140,16 +169,16 @@ local function sorted_enabled_parsers(bufnr)
     local result = {}
     local conflicts_by_name = nil -- created only when a conflict is declared
     local count = 0
+    local bufname = api.nvim_buf_get_name(bufnr)
 
     -- Pass 1: gate parsers, assign names, build the symmetric conflict map,
     -- and insert enabled parsers in priority order.
     for key, parser in pairs(config.parsers) do
         if parser then
             --- @cast parser url-open.ParserSpec
-            local enabled = parser.enabled
-
-            -- No implicit enable: only true or a passing predicate runs.
-            if enabled == true or (type(enabled) == "function" and enabled(bufnr)) then
+            -- No implicit enable: true, a passing predicate, or a buffer-name
+            -- pattern match opts the parser in.
+            if is_parser_enabled(parser.enabled, bufnr, bufname) then
                 if not parser.name then parser.name = key end
                 local name = parser.name
                 --- @cast name string
