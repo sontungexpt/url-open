@@ -59,7 +59,7 @@ local config = {
 		},
 		active = {
 			enabled = true,
-			hl_group = "UrlOpenActive",
+			hl_group = "UrlOpenLinkActive",
 		},
 	},
 
@@ -177,6 +177,12 @@ local config = {
 				return matches_buffer_name(bufnr, { "build%.gradle%.kts$", "%.gradle%.kts$" })
 			end,
 			priority = 14,
+		},
+
+		path = {
+			path = "url-open.parsers.path",
+			enabled = true,
+			priority = 15,
 		},
 	},
 }

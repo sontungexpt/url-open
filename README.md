@@ -1,6 +1,6 @@
 # url-open
 
-Open URLs from Neovim without netrw. Put the cursor on a link and press your own keymap. `url-open` hands the link to `vim.ui.open`, so your system browser does the rest.
+Open URLs and local paths from Neovim without netrw. Put the cursor on a link and press `gx` (or a mapping of your own). `url-open` hands the link to `vim.ui.open`, so your system's default handler does the rest.
 
 Easy to use, easy to configure, easy to extend.
 
@@ -19,10 +19,11 @@ Easy to use, easy to configure, easy to extend.
 ## Features
 
 - 🔗 **Highlights as you type** — see what the cursor would open before you press the key
-- 🌐 **Deep URL detection** — schemes, `<...>` autolinks, and Markdown links in any file
+- 🌐 **Deep URL detection** — schemes, `<...>` autolinks, Markdown links, and nested parentheses in any file
 - 📦 **Package-aware** — GitHub, npm, Homebrew, Cargo, RubyGems, Docker, PyPI, Go, Composer, NuGet, Java, and Kotlin
+- 📁 **Local paths** — `~/file`, absolute, Windows drive/UNC, env-var, and relative paths
 - 🎯 **Cursor control** — exact match or the familiar next-link-on-the-row behavior
-- ⌨️ **Your keymap** — no commands or mappings are registered by default
+- ⌨️ **Native `gx`** — created by default; disable it and bind your own if you prefer
 - 🧩 **Custom parsers** — add your own ticket, issue, or docs links in one table entry
 - ⚡ **Lazy by design** — parser modules are loaded only when they are needed
 
@@ -50,7 +51,7 @@ vim.pack.add({
 require("url-open").setup({})
 ```
 
-No configuration is required — `opts = {}` enables all built-in parsers. You still need a keymap or a direct Lua call to actually open a link.
+No configuration is required — `opts = {}` enables all built-in parsers and creates a native `gx` mapping. You can also call `open_url_under_cursor()` directly.
 
 ## Setup
 
@@ -58,11 +59,9 @@ The smallest working config:
 
 ```lua
 require("url-open").setup({})
-
-vim.keymap.set("n", "gx", function()
-    require("url-open").open_url_under_cursor()
-end, { desc = "Open URL under cursor" })
 ```
+
+Press `gx` on a highlighted link to open it. See [Native keymap](#native-keymap) if you want to replace the mapping.
 
 ### Default config
 
@@ -77,7 +76,7 @@ require("url-open").setup({
     -- to the right, then the last one on the row.
     exact_cursor_match = false,
 
-    -- Create a native `gx` keymap that opens the URL under the cursor.
+    -- Create a native `gx` keymap that opens the link under the cursor.
     -- Enabled by default; set to `false` if you prefer your own mapping.
     native_mapping = true,
 
@@ -85,7 +84,7 @@ require("url-open").setup({
     -- colorscheme wins. Set `enabled = false` to hide that style.
     highlight = {
         link   = { enabled = true, hl_group = "UrlOpenLink" },
-        active = { enabled = true, hl_group = "UrlOpenActive" },
+        active = { enabled = true, hl_group = "UrlOpenLinkActive" },
     },
 
     -- Buffers where detection and highlighting are skipped.
@@ -112,18 +111,18 @@ require("url-open").setup({
                 home = home:gsub("[/\\]+$", "")
 
                 local xdg = vim.env.XDG_CONFIG_HOME or (home ~= "" and home .. "/.config" or "")
-                xdg = xdg:gsub("[/\\\\]+$", "")
+                xdg = xdg:gsub("[/\\]+$", "")
 
                 local zsh = vim.env.ZDOTDIR or (xdg ~= "" and xdg .. "/zsh" or "")
-                zsh = zsh:gsub("[/\\\\]+$", "")
+                zsh = zsh:gsub("[/\\]+$", "")
 
                 local localdata = vim.env.LOCALAPPDATA or (home ~= "" and home .. "/AppData/Local" or "")
-                localdata = localdata:gsub("[/\\\\]+$", "")
+                localdata = localdata:gsub("[/\\]+$", "")
 
                 local patterns = {}
-                if xdg ~= "" then patterns[#patterns + 1] = "^" .. vim.pesc(xdg):gsub("[/\\\\]", "[/\\\\]") .. "[/\\\\]nvim[/\\\\]" end
-                if localdata ~= "" then patterns[#patterns + 1] = "^" .. vim.pesc(localdata):gsub("[/\\\\]", "[/\\\\]") .. "[/\\\\]nvim[/\\\\]" end
-                if zsh ~= "" then patterns[#patterns + 1] = "^" .. vim.pesc(zsh):gsub("[/\\\\]", "[/\\\\]") .. "[/\\\\]" end
+                if xdg ~= "" then patterns[#patterns + 1] = "^" .. vim.pesc(xdg):gsub("[/\\]", "[/\\]") .. "[/\\]nvim[/\\]" end
+                if localdata ~= "" then patterns[#patterns + 1] = "^" .. vim.pesc(localdata):gsub("[/\\]", "[/\\]") .. "[/\\]nvim[/\\]" end
+                if zsh ~= "" then patterns[#patterns + 1] = "^" .. vim.pesc(zsh):gsub("[/\\]", "[/\\]") .. "[/\\]" end
 
                 return matches_buffer_name(bufnr, patterns)
             end,
@@ -207,6 +206,13 @@ require("url-open").setup({
             end,
             priority = 14,
         },
+
+        -- Any file: local filesystem paths
+        path = {
+            path = "url-open.parsers.path",
+            enabled = true,
+            priority = 15,
+        },
     },
 })
 ```
@@ -229,11 +235,32 @@ require("url-open").setup({
 Only explicit URLs are detected. Bare text like `www.example.com` is not
 treated as a URL.
 
+### Local paths
+
+The `path` parser works in any file and hands its matches to `vim.ui.open`, so
+the path opens with your system's default handler.
+
+| Text | Opens |
+| --- | --- |
+| `~/path/to/file`, `~\path\to\file` | the path with `~` expanded to the home directory |
+| `~root/notes.txt` | the named user's home directory (`vim.fn.expand`) |
+| `/tmp/file`, `./file`, `../file` | the path as written |
+| `C:\Users\me\file`, `C:/Users/me/file`, `C:file` | the Windows path as written |
+| `\\server\share\file`, `//server/share/file` | the UNC path as written |
+| `$HOME/file`, `${HOME}/file`, `%USERPROFILE%\file` | the path with the environment variable expanded |
+| `dir/sub/file.txt`, `src/init.lua` | the relative path as written |
+
+Quoted paths may contain spaces: `"~/My Documents/report.pdf"` and
+`` `~/My Documents/report.pdf` `` both work. A bare relative path such as
+`foo/bar` is intentionally skipped to avoid matching package references and
+URL fragments; use a file extension or another separator to make it explicit.
+
 ### Built-in parsers
 
 | Parser | Where it works | Opens |
 | --- | --- | --- |
 | `urls` | any file | explicit schemes, autolinks, Markdown links |
+| `path` | any file | local filesystem paths (home, absolute, Windows, UNC, env-var, relative) |
 | `github` | Neovim / Zsh config folders | `https://github.com/owner/repo` |
 | `npm` | `package.json` | npm package pages |
 | `brew` | `Brewfile` | Homebrew formula pages |
@@ -250,6 +277,9 @@ treated as a URL.
 > The `github` parser only runs inside the Neovim config folder
 > (`XDG_CONFIG_HOME/nvim`, or `%LOCALAPPDATA%\nvim` on Windows) and the Zsh
 > config folder (`ZDOTDIR`). Other parsers only run on the files listed above.
+
+A plain-text reference with an example of every supported format is in
+[`docs/supported-formats.txt`](./docs/supported-formats.txt).
 
 ## Cursor matching
 
@@ -268,7 +298,7 @@ require("url-open").setup({
 ### Native keymap
 
 `url-open` creates a native `gx` keymap by default (`native_mapping = true`),
-so pressing `gx` in normal mode opens the URL under the cursor.
+so pressing `gx` in normal mode opens the URL or path under the cursor.
 
 If you prefer your own mapping, disable it:
 
@@ -288,17 +318,17 @@ The active highlight always shows the link that will open.
 
 Two highlight groups are used:
 
-| Group | Meaning |
-| --- | --- |
-| `UrlOpenLink` | every detected link |
-| `UrlOpenActive` | the link the cursor would open |
+| Group | Meaning | Default style |
+| --- | --- | --- |
+| `UrlOpenLink` | every detected link | underline, colorscheme foreground |
+| `UrlOpenLinkActive` | the link the cursor would open | soft blue-gray (`#9DB6C8`, cterm 110) with `#7893A8` underline |
 
 They are defined with `default = true`, so your colorscheme wins. To style them
 yourself:
 
 ```lua
 vim.api.nvim_set_hl(0, "UrlOpenLink", { fg = "#7aa2f7", underline = true })
-vim.api.nvim_set_hl(0, "UrlOpenActive", { fg = "#ff9e64", bold = true, underline = true })
+vim.api.nvim_set_hl(0, "UrlOpenLinkActive", { fg = "#ff9e64", bold = true, underline = true })
 ```
 
 To use different group names:
@@ -520,8 +550,8 @@ url_open.enable_highlighting()       -- start highlighting again
 url_open.disable_highlighting()      -- stop highlighting and clear marks
 ```
 
-No user commands are registered. Define your own command or mapping if you
-want one.
+No user commands are registered. A native `gx` mapping is created by default;
+see [Native keymap](#native-keymap) to replace or disable it.
 
 ## Troubleshooting
 
@@ -573,13 +603,13 @@ copying the v1 config table will not work. Here is how to port your setup.
 
 ### Keymap
 
-v2 registers no commands and no keymap. Define your own:
+v2 registers no commands, but it does create a native `gx` mapping by default
+(`native_mapping = true`), so the v1 `:URLOpenUnderCursor` mapping is no longer
+needed. To use your own mapping instead, disable the native one:
 
 ```lua
--- v1
-vim.keymap.set("n", "gx", "<esc>:URLOpenUnderCursor<cr>")
+require("url-open").setup({ native_mapping = false })
 
--- v2
 vim.keymap.set("n", "gx", function()
     require("url-open").open_url_under_cursor()
 end, { desc = "Open URL under cursor" })
@@ -617,7 +647,7 @@ require("url-open").setup({
     exact_cursor_match = false,
     highlight = {
         link   = { enabled = true, hl_group = "UrlOpenLink" },
-        active = { enabled = true, hl_group = "UrlOpenActive" },
+        active = { enabled = true, hl_group = "UrlOpenLinkActive" },
     },
 })
 ```
@@ -625,8 +655,8 @@ require("url-open").setup({
 Highlight groups are defined with `default = true`, so your colorscheme wins.
 To style them yourself:
 ```lua
-vim.api.nvim_set_hl(0, "UrlOpenLink", { fg = "#21d5ff", underline = true })
-vim.api.nvim_set_hl(0, "UrlOpenActive", { fg = "#199eff", underline = true })
+vim.api.nvim_set_hl(0, "UrlOpenLink", { fg = "#7aa2f7", underline = true })
+vim.api.nvim_set_hl(0, "UrlOpenLinkActive", { fg = "#ff9e64", bold = true, underline = true })
 ```
 
 ### Custom parsers (replaces `extra_patterns`)

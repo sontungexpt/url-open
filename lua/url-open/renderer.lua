@@ -5,9 +5,16 @@ local nvim_set_hl = api.nvim_set_hl
 local nvim_buf_set_extmark = api.nvim_buf_set_extmark
 local nvim_buf_clear_namespace = api.nvim_buf_clear_namespace
 
+--- @type table<string, vim.api.keyset.highlight>
 local BUILTIN_HIGHLIGHT_GROUPS = {
-	UrlOpenLink = { underline = true, default = true },
-	UrlOpenActive = { fg = "#0ff0f0", underline = true, default = true },
+    UrlOpenLink = { underline = true, default = true },
+    UrlOpenLinkActive = {
+        fg = "#9DB6C8",
+        sp = "#7893A8",
+        ctermfg = 110,
+        underline = true,
+        default = true,
+    },
 }
 
 --- Define a built-in highlight group the first time rendering needs it.
@@ -20,8 +27,8 @@ end
 define_builtin_group()
 
 api.nvim_create_autocmd("ColorScheme", {
-	group = api.nvim_create_augroup("__url-open-renderer__", { clear = true }),
-	callback = define_builtin_group,
+    group = api.nvim_create_augroup("__url-open-renderer__", { clear = true }),
+    callback = define_builtin_group,
 })
 
 local M = {}
@@ -33,8 +40,8 @@ local M = {}
 --- @param start_row? integer 0-based inclusive
 --- @param end_row? integer 0-based exclusive
 function M.clear(bufnr, namespace, start_row, end_row)
-	if not api.nvim_buf_is_valid(bufnr) then return end
-	nvim_buf_clear_namespace(bufnr, namespace, start_row or 0, end_row or -1)
+    if not api.nvim_buf_is_valid(bufnr) then return end
+    nvim_buf_clear_namespace(bufnr, namespace, start_row or 0, end_row or -1)
 end
 
 --- Render one viewport link.
@@ -45,14 +52,14 @@ end
 --- @param namespace integer
 --- @param link url-open.Link
 function M.render(bufnr, namespace, link)
-	local hl_group = link.hl_group
-	if not hl_group then return end
+    local hl_group = link.hl_group
+    if not hl_group then return end
 
-	nvim_buf_set_extmark(bufnr, namespace, link.row, link.col_start, {
-		end_col = link.col_end,
-		hl_group = hl_group,
-		strict = false,
-	})
+    nvim_buf_set_extmark(bufnr, namespace, link.row, link.col_start, {
+        end_col = link.col_end,
+        hl_group = hl_group,
+        strict = false,
+    })
 end
 
 --- Render many viewport links.
@@ -61,9 +68,9 @@ end
 --- @param namespace integer
 --- @param links url-open.Link[]
 function M.render_many(bufnr, namespace, links)
-	for index = 1, #links do
-		M.render(bufnr, namespace, links[index])
-	end
+    for index = 1, #links do
+        M.render(bufnr, namespace, links[index])
+    end
 end
 
 return M
