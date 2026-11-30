@@ -79,22 +79,30 @@ local config = {
 		github = {
 			path = "url-open.parsers.github",
 			enabled = function(bufnr)
-				local home = vim.env.HOME or vim.env.USERPROFILE or ""
-				home = home:gsub("[/\\]+$", "")
+				-- Escape magic characters and accept either slash style.
+				local function path_pattern(path)
+					return (vim.pesc(path):gsub("[/\\]", "[/\\]"))
+				end
 
-				local xdg = vim.env.XDG_CONFIG_HOME or (home ~= "" and home .. "/.config" or "")
-				xdg = xdg:gsub("[/\\]+$", "")
+				local home = vim.trim(vim.env.HOME or vim.env.USERPROFILE or "")
+				local xdg = vim.trim(vim.env.XDG_CONFIG_HOME or (home ~= "" and home .. "/.config" or ""))
+				local zsh = vim.trim(vim.env.ZDOTDIR or (xdg ~= "" and xdg .. "/zsh" or ""))
+				local localdata = vim.trim(vim.env.LOCALAPPDATA or (home ~= "" and home .. "/AppData/Local" or ""))
 
-				local zsh = vim.env.ZDOTDIR or (xdg ~= "" and xdg .. "/zsh" or "")
-				zsh = zsh:gsub("[/\\]+$", "")
+				local patterns = {
+					-- Any file named `.zshrc`: $HOME, $ZDOTDIR, symlink targets, dotfiles repos.
+					"[/\\]%.zshrc$",
+				}
 
-				local localdata = vim.env.LOCALAPPDATA or (home ~= "" and home .. "/AppData/Local" or "")
-				localdata = localdata:gsub("[/\\]+$", "")
-
-				local patterns = {}
-				if xdg ~= "" then patterns[#patterns + 1] = "^" .. vim.pesc(xdg):gsub("[/\\]", "[/\\]") .. "[/\\]nvim[/\\]" end
-				if localdata ~= "" then patterns[#patterns + 1] = "^" .. vim.pesc(localdata):gsub("[/\\]", "[/\\]") .. "[/\\]nvim[/\\]" end
-				if zsh ~= "" then patterns[#patterns + 1] = "^" .. vim.pesc(zsh):gsub("[/\\]", "[/\\]") .. "[/\\]" end
+				if xdg ~= "" then
+					patterns[#patterns + 1] = "^" .. path_pattern(xdg) .. "[/\\]nvim[/\\]"
+				end
+				if localdata ~= "" then
+					patterns[#patterns + 1] = "^" .. path_pattern(localdata) .. "[/\\]nvim[/\\]"
+				end
+				if zsh ~= "" then
+					patterns[#patterns + 1] = "^" .. path_pattern(zsh) .. "[/\\]"
+				end
 
 				return matches_buffer_name(bufnr, patterns)
 			end,

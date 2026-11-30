@@ -96,13 +96,13 @@ NOT detected (to avoid clashing with package references and URL fragments):
   git@github.com:owner/repo
 
 
-3. github (Neovim / Zsh config folders only)
--------------------------------------------
+3. github (Neovim / Zsh config folders and any .zshrc only)
+----------------------------------------------------------
 Quoted owner/repository references:
   "owner/repo"   -> https://github.com/owner/repo
   'owner/repo'   -> https://github.com/owner/repo
 
-Runs only under XDG_CONFIG_HOME/nvim, %LOCALAPPDATA%\nvim, or ZDOTDIR.
+Runs under XDG_CONFIG_HOME/nvim, %LOCALAPPDATA%\nvim, ZDOTDIR, or any .zshrc file.
 
 
 4. npm (package.json)

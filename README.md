@@ -277,8 +277,9 @@ URL fragments; use a file extension or another separator to make it explicit.
 | `nix` | `*.nix`, `flake.lock` | GitHub/GitLab/SourceHut flake refs, `nixpkgs#package`, and `flake.lock` GitHub nodes |
 
 > The `github` parser only runs inside the Neovim config folder
-> (`XDG_CONFIG_HOME/nvim`, or `%LOCALAPPDATA%\nvim` on Windows) and the Zsh
-> config folder (`ZDOTDIR`). Other parsers only run on the files listed above.
+> (`XDG_CONFIG_HOME/nvim`, or `%LOCALAPPDATA%\nvim` on Windows), the Zsh config
+> folder (`ZDOTDIR`), or any file named `.zshrc`. Other parsers only run on the
+> files listed above.
 
 A plain-text reference with an example of every supported format is in
 [`docs/supported-formats.txt`](./docs/supported-formats.txt).
