@@ -55,6 +55,7 @@
 
 ---@class url-open.Config
 ---@field exact_cursor_match boolean true: pick a link only when the cursor is on it; false: fall back to the nearest link to the right, then the last one on the row
+---@field native_mapping boolean create a native `gx` keymap that opens the URL under the cursor
 ---@field highlight url-open.Config.HighlightGroups highlight settings
 ---@field excluded  url-open.Config.Excluded buffers to skip
 ---@field parsers   table<string, url-open.Parser|false> parsers by name; `false` disables one
@@ -67,6 +68,7 @@
 
 ---@class url-open.Options
 ---@field exact_cursor_match? boolean see `url-open.Config`
+---@field native_mapping? boolean see `url-open.Config`
 ---@field highlight? { link?: url-open.HighlightOptions, active?: url-open.HighlightOptions } highlight overrides
 ---@field excluded?  url-open.Config.Excluded buffers to skip
 ---@field parsers?   table<string, url-open.Parser|false> parser overrides; `false` disables one

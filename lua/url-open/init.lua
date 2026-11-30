@@ -7,6 +7,14 @@ function UrlOpen.setup(opts)
 	if opts then
 		require("url-open.config").override(opts)
 	end
+
+	local cfg = require("url-open.config").current
+	if cfg.native_mapping then
+		vim.keymap.set("n", "gx", function()
+			require("url-open.core").open_url_under_cursor()
+		end, { desc = "Open URL under cursor" })
+	end
+
 	require("url-open.core").enable_highlighting()
 end
 
