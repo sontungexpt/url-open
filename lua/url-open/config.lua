@@ -76,6 +76,13 @@ local config = {
 			priority = 1,
 		},
 
+		-- Any file: local filesystem paths
+		path = {
+			path = "url-open.parsers.path",
+			enabled = true,
+			priority = 2,
+		},
+
 		github = {
 			path = "url-open.parsers.github",
 			enabled = function(bufnr)
@@ -193,12 +200,6 @@ local config = {
 				return matches_buffer_name(bufnr, { "%.nix$", "flake%.lock$" })
 			end,
 			priority = 16,
-		},
-
-		path = {
-			path = "url-open.parsers.path",
-			enabled = true,
-			priority = 15,
 		},
 	},
 }

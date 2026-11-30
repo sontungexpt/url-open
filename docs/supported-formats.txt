@@ -200,9 +200,25 @@ Maven XML:
   "com.example:artifact:1.0"  -> https://central.sonatype.com/artifact/com.example/artifact
 
 
+15. nix (*.nix, flake.lock)
+---------------------------
+Flake refs (branch/output suffixes are outside the link):
+  github:owner/repo        -> https://github.com/owner/repo
+  gitlab:group/project     -> https://gitlab.com/group/project
+  sourcehut:~user/repo     -> https://git.sr.ht/~user/repo
+
+Install targets:
+  nixpkgs#hello            -> https://search.nixos.org/packages?channel=unstable&show=hello
+
+flake.lock GitHub nodes:
+  "owner": "NixOS",
+  "repo": "nixpkgs",
+  "type": "github"         -> https://github.com/NixOS/nixpkgs
+
+
 Notes
 -----
 - Columns are 0-based bytes; overlapping matches are won by the lower priority
-  number. urls has priority 1, path has priority 15, package parsers are 3-14.
+  number. urls has priority 1, path has priority 2, other built-ins are 3-14 and 16.
 - Disabling a parser: setup({ parsers = { github = false, path = false } })
 - Custom parsers may be added under setup({ parsers = { myparser = { ... } } }).
