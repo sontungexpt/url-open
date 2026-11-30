@@ -78,8 +78,8 @@ require("url-open").setup({
     exact_cursor_match = false,
 
     -- Create a native `gx` keymap that opens the URL under the cursor.
-    -- Set to `true` if you don't want to define your own mapping.
-    native_mapping = false,
+    -- Enabled by default; set to `false` if you prefer your own mapping.
+    native_mapping = true,
 
     -- Highlight groups. Both are defined with `default = true`, so your
     -- colorscheme wins. Set `enabled = false` to hide that style.
@@ -267,20 +267,19 @@ require("url-open").setup({
 
 ### Native keymap
 
-By default `url-open` registers no keymap — define your own:
+`url-open` creates a native `gx` keymap by default (`native_mapping = true`),
+so pressing `gx` in normal mode opens the URL under the cursor.
 
-```lua
-vim.keymap.set("n", "gx", function()
-    require("url-open").open_url_under_cursor()
-end, { desc = "Open URL under cursor" })
-```
-
-Or set `native_mapping = true` to let `url-open` create the `gx` mapping for you:
+If you prefer your own mapping, disable it:
 
 ```lua
 require("url-open").setup({
-    native_mapping = true,
+    native_mapping = false,
 })
+
+vim.keymap.set("n", "gx", function()
+    require("url-open").open_url_under_cursor()
+end, { desc = "Open URL under cursor" })
 ```
 
 The active highlight always shows the link that will open.

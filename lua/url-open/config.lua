@@ -50,7 +50,7 @@ end
 local config = {
 	exact_cursor_match = false,
 
-	native_mapping = false,
+	native_mapping = true,
 
 	highlight = {
 		link = {
