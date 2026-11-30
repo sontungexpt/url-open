@@ -528,7 +528,7 @@ local function clear_cursor_state(bufnr)
     local c = state.cursor
     if bufnr and c.bufnr ~= bufnr then return end
 
-    if c.link then clear_cursor_highlight() end
+    clear_cursor_highlight()
     forget_cursor_state()
 end
 
@@ -609,30 +609,29 @@ local function refresh_cursor_link(force)
     local row, col = pos[1] - 1, pos[2]
 
     local c = state.cursor
-    if c.bufnr ~= bufnr or c.row ~= row then clear_cursor_state() end
 
     -- Cursor still inside the highlighted URL: it always wins, nothing changes.
+    -- `row_links` clears the cache when the buffer or row changed.
     local shown = c.link
-    if not force and shown and c.win == win and shown.col_start <= col and col < shown.col_end then
+    if not force and shown
+        and c.bufnr == bufnr and c.row == row and c.win == win
+        and shown.col_start <= col and col < shown.col_end
+    then
         return
     end
 
     local link = pick_link(row_links(bufnr, row, active.hl_group, force), col)
-    if not link then
-        clear_cursor_highlight()
-        return
-    end
 
     -- Same target as before (the cache keeps object identity): no redraw.
     if not force and link == c.link and c.win == win then return end
 
     -- `render` adds an extmark without a stable id, so drop the previous one.
-    -- No-op when a buffer/row change already cleared it above.
+    -- `row_links` may already have cleared it after a buffer/row change.
     clear_cursor_highlight()
 
-    c.win = win
+    c.win = link and win or nil
     c.link = link
-    Renderer.render(bufnr, CURSOR_NAMESPACE, link)
+    if link then Renderer.render(bufnr, CURSOR_NAMESPACE, link) end
 end
 
 -- ============================================================================
