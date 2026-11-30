@@ -57,15 +57,24 @@ local BYTE_CARET = 94 -- "^"
 
 --- @class url-open.core.State
 --- @field enabled boolean whether automatic highlighting is active
+--- @field disabled table<integer, true> buffers opted out of highlighting
 --- @field attached table<integer, table> buffer to token used to reject stale attach callbacks
 --- @field dirty table<integer, url-open.core.DirtyInterval[]> buffer to pending dirty rows
 --- @field cursor url-open.core.Cursor parsed cursor row and its highlight
 local state = {
     enabled = false,
+    disabled = {},
     attached = {},
     dirty = {},
     cursor = {},
 }
+
+--- Whether a buffer is skipped, either by config or by an explicit disable.
+--- @param bufnr integer
+--- @return boolean
+local function is_buffer_skipped(bufnr)
+    return is_excluded(bufnr) or state.disabled[bufnr] == true
+end
 
 -- ============================================================================
 -- Lazy sources
@@ -496,7 +505,7 @@ local function pick_link(links, col)
 end
 
 --- Remove only the drawn highlight; the parsed row stays cached.
-local function clear_cursor_link()
+local function clear_cursor_highlight()
     local c = state.cursor
     if not c.link then return end
 
@@ -504,17 +513,23 @@ local function clear_cursor_link()
     c.link = nil
 end
 
+--- Forget the cached row without touching extmarks.
+local function forget_cursor_state()
+    local c = state.cursor
+    c.win, c.bufnr, c.row, c.tick, c.links, c.link = nil, nil, nil, nil, nil, nil
+end
+
 --- Remove the highlight and forget the cached row.
 ---
 --- With `bufnr`, nothing happens unless the cursor state belongs to it.
 ---
 --- @param bufnr? integer
-local function reset_cursor(bufnr)
+local function clear_cursor_state(bufnr)
     local c = state.cursor
     if bufnr and c.bufnr ~= bufnr then return end
 
-    clear_cursor_link()
-    c.win, c.bufnr, c.row, c.tick, c.links = nil, nil, nil, nil, nil
+    if c.link then clear_cursor_highlight() end
+    forget_cursor_state()
 end
 
 --- Return the sorted links for one row.
@@ -554,7 +569,7 @@ local function row_links(bufnr, row, hl_group, force)
 
     -- A different buffer or row cannot reuse the cursor cache. Reset also drops
     -- the highlight tied to the old location.
-    if c.bufnr ~= bufnr or c.row ~= row then reset_cursor() end
+    if c.bufnr ~= bufnr or c.row ~= row then clear_cursor_state() end
 
     -- Parse only this row. Parsers may still place a link on another row by
     -- returning `row`; collect_links() handles that case.
@@ -578,15 +593,15 @@ local function refresh_cursor_link(force)
 
     local active = config.highlight.active
     if active.enabled == false then
-        reset_cursor()
+        clear_cursor_state()
         return
     end
 
     local win = api.nvim_get_current_win()
     local bufnr = api.nvim_win_get_buf(win)
 
-    if not api.nvim_buf_is_loaded(bufnr) or is_excluded(bufnr) then
-        reset_cursor()
+    if not api.nvim_buf_is_loaded(bufnr) or is_buffer_skipped(bufnr) then
+        clear_cursor_state()
         return
     end
 
@@ -594,7 +609,7 @@ local function refresh_cursor_link(force)
     local row, col = pos[1] - 1, pos[2]
 
     local c = state.cursor
-    if c.bufnr ~= bufnr or c.row ~= row then reset_cursor() end
+    if c.bufnr ~= bufnr or c.row ~= row then clear_cursor_state() end
 
     -- Cursor still inside the highlighted URL: it always wins, nothing changes.
     local shown = c.link
@@ -604,18 +619,19 @@ local function refresh_cursor_link(force)
 
     local link = pick_link(row_links(bufnr, row, active.hl_group, force), col)
     if not link then
-        clear_cursor_link()
+        clear_cursor_highlight()
         return
     end
 
     -- Same target as before (the cache keeps object identity): no redraw.
     if not force and link == c.link and c.win == win then return end
 
+    -- `render` adds an extmark without a stable id, so drop the previous one.
+    -- No-op when a buffer/row change already cleared it above.
+    clear_cursor_highlight()
+
     c.win = win
     c.link = link
-
-    -- `render` does not clear older marks of the namespace.
-    Renderer.clear(bufnr, CURSOR_NAMESPACE)
     Renderer.render(bufnr, CURSOR_NAMESPACE, link)
 end
 
@@ -658,13 +674,31 @@ local function visible_row_range(win, line_count)
     return first, last
 end
 
+--- Clear every highlight mark owned by a buffer.
+---
+--- @param bufnr integer
+local function clear_buffer_highlights(bufnr)
+    Renderer.clear(bufnr, BASE_NAMESPACE)
+    Renderer.clear(bufnr, CURSOR_NAMESPACE)
+end
+
 --- Clear all state and links owned by a buffer.
 ---
 --- @param bufnr integer
 local function clear_buffer_state(bufnr)
     state.dirty[bufnr] = nil
-    Renderer.clear(bufnr, BASE_NAMESPACE)
-    reset_cursor(bufnr)
+    if state.cursor.bufnr == bufnr then forget_cursor_state() end
+    clear_buffer_highlights(bufnr)
+end
+
+--- Forget all plugin state for a buffer that is going away.
+---
+--- @param bufnr integer
+local function forget_buffer(bufnr)
+    state.attached[bufnr] = nil
+    state.dirty[bufnr] = nil
+    state.disabled[bufnr] = nil
+    clear_cursor_state(bufnr)
 end
 
 -- ============================================================================
@@ -683,7 +717,7 @@ local function flush_dirty_rows(bufnr, expected)
 
     if not state.enabled or not api.nvim_buf_is_loaded(bufnr) then return end
 
-    if is_excluded(bufnr) then
+    if is_buffer_skipped(bufnr) then
         clear_buffer_state(bufnr)
         return
     end
@@ -802,7 +836,7 @@ local function attach_buffer_tracking(bufnr)
         on_lines = function(_, buf, _, first_row, last_row, new_last_row)
             if state.attached[buf] ~= token then return true end
 
-            if not state.enabled or is_excluded(buf) then
+            if not state.enabled or is_buffer_skipped(buf) then
                 state.attached[buf] = nil
                 clear_buffer_state(buf)
                 return true
@@ -817,26 +851,24 @@ local function attach_buffer_tracking(bufnr)
             -- The parsed row validates itself through changedtick; only the drawn
             -- highlight can be wrong, and only for edits at or above its row.
             local c = state.cursor
-            if c.bufnr == buf and first_row <= c.row then clear_cursor_link() end
+            if c.bufnr == buf and first_row <= c.row then clear_cursor_highlight() end
         end,
 
         on_reload = function(_, buf)
             if state.attached[buf] ~= token or not state.enabled then return end
 
-            if is_excluded(buf) then
+            if is_buffer_skipped(buf) then
                 clear_buffer_state(buf)
                 return
             end
 
             mark_dirty_rows(buf, 0, huge)
-            reset_cursor(buf)
+            clear_cursor_state(buf)
         end,
 
         on_detach = function(_, buf)
             if state.attached[buf] == token then
-                state.attached[buf] = nil
-                state.dirty[buf] = nil
-                reset_cursor(buf)
+                forget_buffer(buf)
             end
         end,
     })
@@ -861,7 +893,7 @@ local function schedule_window_render(win, change)
     local bufnr = api.nvim_win_get_buf(win)
     if not api.nvim_buf_is_loaded(bufnr) then return end
 
-    if is_excluded(bufnr) then
+    if is_buffer_skipped(bufnr) then
         clear_buffer_state(bufnr)
         return
     end
@@ -885,13 +917,19 @@ local function schedule_window_render(win, change)
     if last > old_last then mark_dirty_rows(bufnr, max(first, old_last), last) end
 end
 
---- Full render for every window in the active tab.
-local function schedule_tabpage_windows()
+--- Schedule rendering for every window in the active tab, or only windows
+--- showing `bufnr` when provided.
+---
+--- @param bufnr? integer
+local function schedule_tabpage_windows(bufnr)
     if not state.enabled then return end
 
     local winnrs = api.nvim_tabpage_list_wins(0)
     for i = 1, #winnrs do
-        schedule_window_render(winnrs[i])
+        local win = winnrs[i]
+        if not bufnr or api.nvim_win_get_buf(win) == bufnr then
+            schedule_window_render(win)
+        end
     end
 end
 
@@ -899,14 +937,50 @@ end
 -- Public API
 -- ============================================================================
 
+--- Resolve an API `bufnr`: 0 means the current buffer.
+---
+--- @param bufnr? integer
+--- @return integer|nil
+local function resolve_bufnr(bufnr)
+    if bufnr == 0 then return api.nvim_get_current_buf() end
+    return bufnr
+end
+
 --- Enable automatic URL highlighting.
-function M.enable_highlighting()
-    if state.enabled then return end
+---
+--- With no argument, enable globally and re-enable every buffer. With `bufnr`,
+--- re-enable only that buffer; pass 0 for the current buffer.
+---
+--- @param bufnr? integer 0 for current buffer, nil for all buffers
+function M.enable_highlighting(bufnr)
+    bufnr = resolve_bufnr(bufnr)
+
+    -- Per-buffer: clear the opt-out and restore its visible marks.
+    if bufnr then
+        if not api.nvim_buf_is_valid(bufnr) then return end
+
+        state.disabled[bufnr] = nil
+        if state.enabled then
+            schedule_tabpage_windows(bufnr)
+            if api.nvim_get_current_buf() == bufnr then refresh_cursor_link(true) end
+        end
+        return
+    end
+
+    -- Global: re-enable every buffer, registering autocmds on a cold start.
+    state.disabled = {}
+
+    if state.enabled then
+        schedule_tabpage_windows()
+        refresh_cursor_link(true)
+        return
+    end
     state.enabled = true
 
     local group = api.nvim_create_augroup(AUGROUP_NAME, { clear = true })
 
     api.nvim_create_autocmd({
+        "BufWipeout",
         "BufWinEnter",
         "WinEnter",
         "BufEnter",
@@ -918,8 +992,9 @@ function M.enable_highlighting()
         group = group,
         callback = function(args)
             local event = args.event
-
-            if event == "WinScrolled" then
+            if event == "BufWipeout" then
+                forget_buffer(args.buf)
+            elseif event == "WinScrolled" then
                 for key, change in pairs(vim.v.event) do
                     -- Event dictionary keys are strings; window IDs are numeric.
                     local win = key ~= "all" and tonumber(key)
@@ -943,24 +1018,39 @@ function M.enable_highlighting()
     refresh_cursor_link()
 end
 
---- Disable automatic URL highlighting and clear every link.
-function M.disable_highlighting()
-    if not state.enabled then return end
+--- Disable automatic URL highlighting.
+---
+--- With no argument, disable globally. With `bufnr`, disable only that buffer;
+--- pass 0 for the current buffer. A per-buffer disable persists until the
+--- buffer is wiped or `enable_highlighting` is called for it (or globally).
+---
+--- @param bufnr? integer 0 for current buffer, nil for all buffers
+function M.disable_highlighting(bufnr)
+    bufnr = resolve_bufnr(bufnr)
+
+    -- Per-buffer: remember it and clear its marks.
+    if bufnr then
+        if not api.nvim_buf_is_valid(bufnr) then return end
+
+        state.disabled[bufnr] = true
+        clear_buffer_state(bufnr)
+        return
+    end
+
+    -- Global: always tear down and clear every mark, even when already off.
     state.enabled = false
+    state.disabled = {}
 
     -- Stale debounce callbacks fail the identity check after this replacement.
     state.dirty = {}
-    reset_cursor()
+    forget_cursor_state()
 
     pcall(api.nvim_del_augroup_by_name, AUGROUP_NAME)
 
     local bufnrs = api.nvim_list_bufs()
     for i = 1, #bufnrs do
-        local bufnr = bufnrs[i]
-        if api.nvim_buf_is_valid(bufnr) then
-            Renderer.clear(bufnr, BASE_NAMESPACE)
-            Renderer.clear(bufnr, CURSOR_NAMESPACE)
-        end
+        local buffer = bufnrs[i]
+        if api.nvim_buf_is_valid(buffer) then clear_buffer_highlights(buffer) end
     end
 end
 
@@ -972,7 +1062,7 @@ function M.open_url_under_cursor()
     local pos = api.nvim_win_get_cursor(win)
     local url
 
-    if api.nvim_buf_is_loaded(bufnr) and not is_excluded(bufnr) then
+    if api.nvim_buf_is_loaded(bufnr) and not is_buffer_skipped(bufnr) then
         -- Same highlight group as the cursor refresh: the cached links are shared.
         local links = row_links(bufnr, pos[1] - 1, config.highlight.active.hl_group)
         local link = pick_link(links, pos[2])

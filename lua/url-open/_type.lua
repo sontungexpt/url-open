@@ -60,8 +60,6 @@
 ---@field filetypes? string[] filetypes where highlighting and opening are off
 ---@field buftypes?  string[] buftypes where highlighting and opening are off
 ---@field buffer?    fun(bufnr: integer): boolean|nil return true to exclude this buffer
----
---- A buffer can also opt out with `vim.b[bufnr].url_open_disabled = true`.
 
 ---@class url-open.Config.Highlight
 ---@field enabled boolean draw this highlight

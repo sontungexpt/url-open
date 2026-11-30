@@ -404,14 +404,15 @@ require("url-open").setup({
 })
 ```
 
-To skip a single buffer at runtime, set a buffer-local flag:
+To skip a single buffer at runtime, use the Lua API:
 
 ```lua
-vim.b.url_open_disabled = true  -- this buffer is skipped
-vim.b.url_open_disabled = nil   -- resume detection
+require("url-open").disable_highlighting(0)     -- current buffer
+require("url-open").disable_highlighting(bufnr) -- specific buffer
+require("url-open").enable_highlighting(0)      -- resume current buffer
+require("url-open").enable_highlighting(bufnr)  -- resume specific buffer
+require("url-open").enable_highlighting()       -- resume every buffer
 ```
-
-This is useful in an ftplugin or autocmd for a specific file.
 
 ## Custom parsers
 
@@ -616,11 +617,18 @@ the config, never in lazy modules.
 ```lua
 local url_open = require("url-open")
 
-url_open.setup(opts)                 -- configure + start highlighting
-url_open.open_url_under_cursor()     -- open the link chosen by the cursor
-url_open.enable_highlighting()       -- start highlighting again
-url_open.disable_highlighting()      -- stop highlighting and clear marks
+url_open.setup(opts)                  -- configure + start highlighting
+url_open.open_url_under_cursor()      -- open the link chosen by the cursor
+url_open.enable_highlighting()        -- enable globally, resume every buffer
+url_open.enable_highlighting(0)       -- resume only the current buffer
+url_open.enable_highlighting(bufnr)   -- resume only that buffer
+url_open.disable_highlighting()       -- disable globally, clear all marks
+url_open.disable_highlighting(0)      -- disable only the current buffer
+url_open.disable_highlighting(bufnr)  -- disable only that buffer
 ```
+
+Both functions accept the same optional `bufnr`: `nil` applies globally, `0`
+means the current buffer, and any other number targets that buffer.
 
 No user commands are registered. A native `gx` mapping is created by default;
 see [Native keymap](#native-keymap) to replace or disable it.
@@ -630,7 +638,7 @@ see [Native keymap](#native-keymap) to replace or disable it.
 - With `exact_cursor_match = true`, put the cursor directly on a highlighted
   link. Otherwise the active highlight shows what will open.
 - Check that the buffer is not in `excluded.filetypes`, `excluded.buftypes`, or
-  your `excluded.buffer` function, and that `vim.b.url_open_disabled` is not set.
+  your `excluded.buffer` function, and was not disabled via `disable_highlighting(bufnr)`.
 - Config changes are applied by `setup()`. With lazy.nvim, edit `opts` and
   restart Neovim.
 - After disabling highlights, call `require("url-open").enable_highlighting()`.
