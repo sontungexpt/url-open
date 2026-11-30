@@ -91,33 +91,14 @@ local function dependency_rows(bufnr)
 	return rows
 end
 
---- Whether `name` is listed in the parser's `excluded_names` option.
----
---- @param config table|nil
---- @param name string
---- @return boolean
-local function is_excluded_name(config, name)
-	local names = config and config.excluded_names
-	if names == nil then return false end
-	if type(names) == "string" then return names == name end
-	if type(names) ~= "table" then return false end
-
-	for index = 1, #names do
-		if names[index] == name then return true end
-	end
-
-	return false
-end
-
 --- @type url-open.Parser
 return {
-	parse = function(parser, line, bufnr, row)
+	parse = function(_, line, bufnr, row)
 		-- Cheap line shape check first; most lines are not `"name"` entries.
 		local pos, name = str_match(line, ENTRY_PATTERN)
 		if not pos then return EMPTY end
 
 		if not dependency_rows(bufnr)[row + 1] then return EMPTY end
-		if is_excluded_name(parser.config, name) then return EMPTY end
 
 		local col = pos - 1
 		return {
