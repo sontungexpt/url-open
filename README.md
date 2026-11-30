@@ -520,6 +520,123 @@ Because I follow minimalism, I only support the features I actually use.
 If you need more, open an issue or pull request with a clear example of the
 link you want opened.
 
+## Migration from v1
+
+`url-open` v2 is a rewrite of the parser system. Most config keys changed —
+copying the v1 config table will not work. Here is how to port your setup.
+
+### Installation
+
+**v1** (lazy load with a command):
+```lua
+{
+    "sontungexpt/url-open",
+    event = "VeryLazy",
+    cmd = "URLOpenUnderCursor",
+    config = function()
+        local status_ok, url_open = pcall(require, "url-open")
+        if not status_ok then return end
+        url_open.setup({})
+    end,
+},
+```
+
+**v2** (no command, load on VeryLazy):
+```lua
+{
+    "sontungexpt/url-open",
+    event = "VeryLazy",
+    opts = {},
+},
+```
+
+### Keymap
+
+v2 registers no commands and no keymap. Define your own:
+
+```lua
+-- v1
+vim.keymap.set("n", "gx", "<esc>:URLOpenUnderCursor<cr>")
+
+-- v2
+vim.keymap.set("n", "gx", function()
+    require("url-open").open_url_under_cursor()
+end, { desc = "Open URL under cursor" })
+```
+
+### Configuration
+
+| v1 option | v2 replacement | Notes |
+| --- | --- | --- |
+| `open_app` | Removed | v2 uses `vim.ui.open` only; no browser selection |
+| `open_only_when_cursor_on_url` | `exact_cursor_match` | Same meaning, renamed |
+| `highlight_url.all_urls` | `highlight.link` | `enabled`/`hl_group` instead of `fg`/`bg`/`underline` |
+| `highlight_url.cursor_move` | `highlight.active` | `enabled`/`hl_group` instead of `fg`/`bg`/`underline` |
+| `deep_pattern` | Built into `urls` parser | Always on |
+| `extra_patterns` | Custom parsers | See [Custom parsers](#custom-parsers) |
+| `:URLOpenHighlightAll` / `:URLOpenHighlightAllClear` | Removed | Automatic highlighting handles this |
+
+**v1 config:**
+```lua
+require("url-open").setup({
+    open_app = "default",
+    open_only_when_cursor_on_url = false,
+    highlight_url = {
+        all_urls = { enabled = false, fg = "#21d5ff", underline = true },
+        cursor_move = { enabled = true, fg = "#199eff", underline = true },
+    },
+    deep_pattern = false,
+    extra_patterns = { ... },
+})
+```
+
+**v2 equivalent:**
+```lua
+require("url-open").setup({
+    exact_cursor_match = false,
+    highlight = {
+        link   = { enabled = true, hl_group = "UrlOpenLink" },
+        active = { enabled = true, hl_group = "UrlOpenActive" },
+    },
+})
+```
+
+Highlight groups are defined with `default = true`, so your colorscheme wins.
+To style them yourself:
+```lua
+vim.api.nvim_set_hl(0, "UrlOpenLink", { fg = "#21d5ff", underline = true })
+vim.api.nvim_set_hl(0, "UrlOpenActive", { fg = "#199eff", underline = true })
+```
+
+### Custom parsers (replaces `extra_patterns`)
+
+v1's `extra_patterns` used `pattern` + `prefix`/`suffix` to build URLs. In v2,
+write a custom parser:
+
+```lua
+-- v1 extra_patterns (npm package):
+-- { pattern = '["]([%w@%-%._/]+)["]:%s*"[^"]*%d[%d%.]*", prefix = "https://www.npmjs.com/package/" }
+
+-- v2 equivalent:
+require("url-open").setup({
+    parsers = {
+        npm = {
+            enabled = function(bufnr)
+                return vim.fn.expand("%:t") == "package.json"
+            end,
+            pattern = "[\"']([%w@%-%._/]+)[\"']",
+            resolve = function(_, match)
+                return {
+                    col_start = match.col_start,
+                    col_end   = match.col_end,
+                    url       = "https://www.npmjs.com/package/" .. match.value,
+                }
+            end,
+        },
+    },
+})
+```
+
 ## License
 
 This project is licensed under the MIT License — see the [LICENSE](./LICENSE)
