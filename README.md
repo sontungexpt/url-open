@@ -108,7 +108,7 @@ require("url-open").setup({
         path = {
             path = "url-open.parsers.path",
             enabled = true,
-            priority = 2,
+            priority = 3,
         },
 
         -- Neovim / Zsh config folders and any .zshrc
@@ -148,7 +148,7 @@ require("url-open").setup({
                 end
                 return false
             end,
-            priority = 3,
+            priority = 2,
         },
 
         npm = {

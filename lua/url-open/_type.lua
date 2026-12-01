@@ -1,11 +1,9 @@
 --- Type declarations for url-open. Runtime values are plain Lua tables.
---- All columns are 0-based byte offsets, all rows are 0-based buffer rows.
+--- All columns are 0-based byte offsets, and all rows are 0-based buffer rows.
 
-
---- One match of a Lua pattern in a line. Handlers get the whole match and every
---- capture. `captures` is always a table; `n` is 0 when the pattern has no
---- captures. Empty captures `()` are position numbers, normal captures are
---- strings, and unmatched optional captures are nil.
+--- One match of a Lua pattern in a line. Handlers receive the whole match and
+--- every capture. `captures` is always present; `n` is authoritative because
+--- optional captures may be nil.
 ---
 ---@alias url-open.PatternMatch.Capture string|integer|nil
 ---@alias url-open.PatternMatch.Captures { n: integer, [integer]: url-open.PatternMatch.Capture }
@@ -13,15 +11,26 @@
 ---@class url-open.PatternMatch
 ---@field col_start integer first byte of the match (inclusive)
 ---@field col_end   integer byte after the match (exclusive)
----@field value     string the matched text
----@field pattern   string the Lua pattern that produced the match
----@field captures  url-open.PatternMatch.Captures captures in pattern order; `n` is authoritative
+---@field value     string matched text
+---@field pattern   string Lua pattern that produced the match
+---@field captures  url-open.PatternMatch.Captures captures in pattern order
 
---- A link produced by a parser. Pattern-only parsers get `col_start`,
---- `col_end` and `url` from the match; `resolve` and `parse` must set them.
+--- A link produced by a parser.
 ---
---- Core rejects a link that is empty, outside its row, outside the parsed
---- range, or overlapping a link from a higher-priority parser.
+--- Pattern-only parsers receive `col_start`, `col_end`, and `url` from the
+--- match. `parse` and `resolve` must provide these fields themselves.
+---
+--- Overlapping links on the same row are grouped into clusters. A link that
+--- overlaps nothing is accepted directly. Inside a cluster, candidates compete
+--- in this order:
+---   1. Lower `priority` wins.
+---   2. Longer ranges win when priorities are equal.
+---   3. Earlier discovery order breaks remaining ties.
+---
+--- A candidate overlapping an already accepted link is skipped. Any other
+--- candidate is passed to its parser's optional `accept_on_conflict` callback.
+--- If the callback rejects it, its range stays available to lower-ranked
+--- candidates.
 ---
 ---@class url-open.Link
 ---@field col_start integer first byte of the link text (inclusive)
@@ -29,32 +38,42 @@
 ---@field url       string target passed to `vim.ui.open`; must not be empty
 ---@field hl_group? string highlight group for this link; defaults to the configured one
 ---@field row?      integer row the link sits on; defaults to the row being parsed
+---@field priority? number lower wins overlaps; overrides the parser's default priority, then defaults to 999
 
---- Implementation fields. Lazy parser modules provide only these.
+--- A Lua pattern or a list of Lua patterns.
+---@alias url-open.Parser.Pattern string|string[]
+
+--- Parser implementation callbacks.
 ---
---- Simple case: `pattern` (+ optional `resolve`). Use `parse` for custom
---- scanning, non-Lua regexes, or merging several match sources. `parse` and
---- `pattern` are independent: when both are set, both run and may produce links.
+--- A parser can use `parse`, `pattern` with optional `resolve`, or both.
+--- When both `parse` and `pattern` are set, both sources run and may produce
+--- competing candidates. Lines longer than 4096 bytes are not parsed.
 ---
----@alias url-open.Parser.Pattern string|string[] one Lua pattern or a list of them
 ---@class url-open.Parser
----@field parse?    fun(parser: url-open.Parser, line: string, bufnr: integer, row: integer): url-open.Link[]|nil returns every link found in `line`; owns its ranges
----@field pattern?  url-open.Parser.Pattern|fun(parser: url-open.Parser, line: string, bufnr: integer, row: integer): url-open.Parser.Pattern|nil Lua pattern(s) to search `line` with; a function can choose them per line
----@field resolve?  fun(parser: url-open.Parser, match: url-open.PatternMatch, bufnr: integer, row: integer): url-open.Link|nil turns a match into a link; nil rejects the match; without it the whole match is the URL
+--- Return every link found in the line. The parser owns each link's range.
+---@field parse? fun(parser: url-open.ParserSpec, line: string, bufnr: integer, row: integer): url-open.Link[]|nil
+--- Lua pattern(s) to search in the line; a function may choose patterns per line.
+---@field pattern? url-open.Parser.Pattern|fun(parser: url-open.ParserSpec, line: string, bufnr: integer, row: integer): url-open.Parser.Pattern|nil
+--- Turn a pattern match into a link; nil rejects that match. Without `resolve`,
+--- the whole match becomes the URL.
+---@field resolve? fun(parser: url-open.ParserSpec, match: url-open.PatternMatch, bufnr: integer, row: integer): url-open.Link|nil
+--- Verify an overlapping match to prevent false positives (e.g. a path
+--- that does not exist), allowing another matching candidate to be considered.
+--- Return `true` to accept it; `false` or `nil` lets the next candidate try.
+---@field verify_on_conflict? fun(parser: url-open.ParserSpec, link: url-open.Link, bufnr: integer): boolean|nil
 
 --- A parser config entry, identified by its key in `parsers`.
 ---
---- Control metadata lives here, never in a lazy parser module. A parser that
---- conflicts with an accepted parser wins only with higher priority, from
---- either side of the declaration; equal priorities keep config order.
+--- Configuration metadata lives here, not in a lazy parser module.
 ---
+---@alias url-open.ParserSpec.Priority number|fun(bufnr: integer): number|nil
+---@alias url-open.ParserSpec.Enabled boolean|string|string[]|fun(bufnr: integer): boolean|nil
 ---@class url-open.ParserSpec : url-open.Parser
 ---@field name?      string parser name; defaults to its key in `parsers`
----@field enabled?   boolean|string|string[]|fun(bufnr: integer): boolean|nil run only when true, when the buffer name matches a Lua pattern, or when the function returns true; absent means off
----@field priority?  number|fun(a: url-open.ParserSpec, b: url-open.ParserSpec, bufnr: integer): boolean lower runs first and wins overlaps; a function returns true when `a` goes before `b`; defaults to 999
+---@field enabled?   url-open.ParserSpec.Enabled run only when true, when the buffer name matches a Lua pattern, or when the function returns true; absent means off
+---@field priority?  url-open.ParserSpec.Priority default priority for this parser's links; lower values win before span length is considered; a function is called once per pass and should be cheap; non-numbers fall back to 999
 ---@field config?    table<string, any> free-form options for the parser's own use
----@field path?      string module whose implementation fields are loaded lazily on first access
----@field conflicts? string[] parser names skipped when this parser is enabled
+---@field path?      string module whose implementation callbacks are loaded lazily
 
 ---@class url-open.Config.Excluded
 ---@field filetypes? string[] filetypes where highlighting and opening are off
