@@ -456,20 +456,20 @@ returning `nil`.
 
 The canonical type declarations live in `lua/url-open/_type.lua`.
 
-Control fields (`name`, `enabled`, `priority`, `config`, `path`, `conflicts`) belong in
-the `parsers` entry. Implementation fields (`pattern`, `resolve`, `parse`) can be
-inline there or exported by a lazy parser module.
+Control fields (`name`, `enabled`, `priority`, `config`, `path`) belong in the
+`parsers` entry. Implementation fields (`pattern`, `resolve`, `parse`,
+`verify_on_conflict`) can be inline there or exported by a lazy parser module.
 
 | Field | Type | Purpose |
 | --- | --- | --- |
-| `name?` | `string` | Parser name. Defaults to the parser's key in `parsers`; used by `conflicts`. |
+| `name?` | `string` | Parser name. Defaults to the parser's key in `parsers`. |
 | `enabled?` | `boolean` \| `string` \| `string[]` \| `fun(bufnr: integer): boolean\|nil` | Runs only when `true`, when a Lua pattern matches the buffer name, or when the function returns `true`. Absent means off. |
-| `priority?` | `number` \| `fun(a: ParserSpec, b: ParserSpec, bufnr: integer): boolean` | Lower runs first and wins overlapping matches. Defaults to `999`. |
+| `priority?` | `number` \| `fun(bufnr: integer): number\|nil` | Default priority for this parser's links; lower wins overlaps before span length is considered. Defaults to `999`. |
 | `config?` | `table<string, any>` | Free-form options passed to your parser (unused by `url-open` itself). |
 | `path?` | `string` | Lazy require path to a parser module. The module is loaded on first use. |
-| `conflicts?` | `string[]` | Parser names that cannot run with this parser; higher priority wins. |
 | `pattern?` | `string` \| `string[]` \| `fun(parser: Parser, line: string, bufnr: integer, row: integer): string\|string[]\|nil` | Lua pattern(s) to search each line with. |
 | `resolve?` | `fun(parser: Parser, match: PatternMatch, bufnr: integer, row: integer): Link\|nil` | Turns one `pattern` match into a `Link`. Optional: without it, the whole match becomes the URL. Return `nil` to ignore it. |
+| `verify_on_conflict?` | `fun(parser: Parser, link: Link, bufnr: integer): boolean\|nil` | Verifies an overlapping match to reject false positives (e.g. a path that does not exist), letting the next candidate be considered. Return `true` to accept; `false` or `nil` lets the next candidate try. |
 | `parse?` | `fun(parser: Parser, line: string, bufnr: integer, row: integer): Link[]\|nil` | Full control: return every link found in `line`. |
 
 ### Match (`PatternMatch`) and link (`Link`) shapes
@@ -502,6 +502,7 @@ Your `parse` or `resolve` must return a link:
 - `url`: passed to `vim.ui.open`. Must not be empty.
 - `hl_group?`: highlight group; defaults to the configured `link` group.
 - `row?`: 0-based row override; defaults to the row being parsed.
+- `priority?`: lower wins overlaps; overrides the parser's default priority, then defaults to `999`.
 
 ### Example 1: inline `pattern` + `resolve` (ticket ID)
 
@@ -605,27 +606,38 @@ require("url-open").setup({
 })
 ```
 
-### Conflicting parsers
+### Overlapping links
 
-Use `conflicts` in the parser config to skip other parsers in the same buffer:
+When two links on the same row overlap, they are grouped into a cluster and
+compete. Resolution order:
+
+1. Lower `priority` wins (a link's own `priority` overrides its parser's default).
+2. Longer ranges win when priorities are equal.
+3. Earlier discovery order breaks remaining ties (parsers run in config order).
+
+A link that overlaps an already accepted link is skipped. Any other candidate
+is passed to its parser's optional `verify_on_conflict` callback, which can
+reject false positives (for example, a path that does not exist on disk). If
+the callback returns `true`, the link is accepted; `false` or `nil` lets the
+next candidate try, and its range stays available.
 
 ```lua
 require("url-open").setup({
     parsers = {
-        my_java = {
-            path = "parsers.my_java",
+        my_path = {
+            path = "parsers.my_path",
             priority = 13,
-            conflicts = { "kotlin" },
+            -- reject links whose target does not exist, so a lower-ranked
+            -- candidate can take over the same range
+            verify_on_conflict = function(_, link, bufnr)
+                return vim.fn.filereadable(link.url) == 1
+            end,
         },
     },
 })
 ```
 
-Conflicts are matched by effective parser name: `name` if set, otherwise the
-key in `parsers`. The higher-priority parser wins; a parser that conflicts with
-an already accepted parser is skipped no matter which side declared the
-conflict. Equal priorities keep config iteration order. Control fields stay in
-the config, never in lazy modules.
+Control fields stay in the config, never in lazy modules.
 
 ## Lua API
 
