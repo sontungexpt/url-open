@@ -31,23 +31,25 @@ local is_excluded = Config.is_excluded
 -- Constants
 -- ============================================================================
 
-local AUGROUP_NAME = "url-open"
+local AUGROUP_NAME = "url-open-highlighting"
+local LINK_NAMESPACE = api.nvim_create_namespace("url-open")
+local ACTIVE_LINK_NAMESPACE = api.nvim_create_namespace("url-open-cursor")
+
 local DEBOUNCE_MS = 100
-local BASE_NAMESPACE = api.nvim_create_namespace("url-open")
-local CURSOR_NAMESPACE = api.nvim_create_namespace("url-open-cursor")
+local DEFAULT_PRIORITY = 999
 local BYTE_CARET = 94 -- "^"
 
 -- ============================================================================
 -- State
 -- ============================================================================
 
---- @class url-open.core.DirtyInterval
+--- @class url-open.BufferState.DirtyInterval
 --- @field first integer 0-based inclusive buffer row
 --- @field last number 0-based exclusive buffer row, possibly math.huge
 
 --- Parsed row under the cursor plus the highlight drawn for it.
 ---
---- @class url-open.core.Cursor
+--- @class url-open.Cursor
 --- @field win integer|nil window owning the highlight
 --- @field bufnr integer|nil buffer of the parsed row
 --- @field row integer|nil 0-based parsed row
@@ -55,25 +57,48 @@ local BYTE_CARET = 94 -- "^"
 --- @field links url-open.Link[]|nil links from the parsed row sorted by `col_start`
 --- @field link url-open.Link|nil link currently highlighted
 
---- @class url-open.core.State
---- @field enabled boolean whether automatic highlighting is active
---- @field disabled table<integer, true> buffers opted out of highlighting
---- @field attached table<integer, table> buffer to token used to reject stale attach callbacks
---- @field dirty table<integer, url-open.core.DirtyInterval[]> buffer to pending dirty rows
---- @field cursor url-open.core.Cursor parsed cursor row and its highlight
-local state = {
-    enabled = false,
-    disabled = {},
-    attached = {},
-    dirty = {},
-    cursor = {},
-}
+--- Everything tracked for a single buffer.
+---
+--- @class url-open.BufferState
+--- @field token table|nil set while attached, used to reject stale attach callbacks
+--- @field disabled true|nil buffer opted out of highlighting
+--- @field dirty url-open.BufferState.DirtyInterval[]|nil pending dirty rows
+
+--- Whether automatic highlighting is active.
+--- @type boolean
+local enabled = false
+
+--- Parsed cursor row and its highlight.
+--- @type url-open.Cursor
+local cursor = {}
+
+--- Buffer number to its per-buffer state, created on first index.
+---
+--- Indexing never returns nil. Entries are removed by `forget_buffer`.
+---
+--- @type table<integer, url-open.BufferState>
+local buffers = {}
+do
+    setmetatable(buffers, {
+        __index = function(t, bufnr)
+            local b = {}
+            t[bufnr] = b
+            return b
+        end,
+    })
+    api.nvim_create_autocmd("BufWipeout", {
+        group = api.nvim_create_augroup("url-open-bufwipeout", { clear = true }),
+        callback = function(args)
+            buffers[args.buf] = nil
+        end
+    })
+end
 
 --- Whether a buffer is skipped, either by config or by an explicit disable.
 --- @param bufnr integer
 --- @return boolean
 local function is_buffer_skipped(bufnr)
-    return is_excluded(bufnr) or state.disabled[bufnr] == true
+    return is_excluded(bufnr) or buffers[bufnr].disabled == true
 end
 
 -- ============================================================================
@@ -124,45 +149,26 @@ local function lazy_parser(parser)
     return parser
 end
 
---- Whether parser `a` should be processed before parser `b`.
----
---- Numbers sort ascending. A function priority is a comparator receiving both
---- config entries and the current buffer, and returns true when `a` comes
---- first. Metadata is read from the parser entry.
----
---- @param a url-open.ParserSpec
---- @param b url-open.ParserSpec
---- @param bufnr integer
---- @return boolean
-local function priority_before(a, b, bufnr)
-    local a_priority, b_priority = a.priority, b.priority
-    if type(a_priority) == "function" then return a_priority(a, b, bufnr) == true end
-    if type(b_priority) == "function" then return not b_priority(b, a, bufnr) end
-
-    return (a_priority or 999) < (b_priority or 999)
-end
-
 --- Whether a parser's `enabled` setting opts it in for a buffer.
 ---
 --- `true` always enables. A function is called with the buffer number. A string
 --- or string array is matched as a Lua pattern against the buffer name.
 ---
---- @param enabled boolean|string|string[]|fun(bufnr: integer): boolean|nil
+--- @param setting url-open.ParserSpec.Enabled
 --- @param bufnr integer
 --- @param bufname string
 --- @return boolean
-local function is_parser_enabled(enabled, bufnr, bufname)
-    if enabled == true then return true end
+local function is_parser_enabled(setting, bufnr, bufname)
+    if setting == true then return true end
 
-    local enabled_type = type(enabled)
-    if enabled_type == "function" then
-        return enabled(bufnr) == true
-    elseif enabled_type == "string" then
-        return str_find(bufname, enabled) ~= nil
-    elseif enabled_type == "table" then
-        for i = 1, #enabled do
-            local pattern = enabled[i]
-            if str_find(bufname, pattern) ~= nil then
+    local setting_type = type(setting)
+    if setting_type == "function" then
+        return setting(bufnr) == true
+    elseif setting_type == "string" then
+        return str_find(bufname, setting) ~= nil
+    elseif setting_type == "table" then
+        for i = 1, #setting do
+            if str_find(bufname, setting[i]) ~= nil then
                 return true
             end
         end
@@ -171,103 +177,42 @@ local function is_parser_enabled(enabled, bufnr, bufname)
     return false
 end
 
---- Get enabled parsers sorted by ascending priority.
+--- Default priority of a parser's links.
+---
+--- A function is called with the buffer number. Anything but a number falls
+--- back to `DEFAULT_PRIORITY`.
+---
+--- @param setting url-open.ParserSpec.Priority
+--- @param bufnr integer
+--- @return number
+local function parser_priority(setting, bufnr)
+    if type(setting) == "function" then setting = setting(bufnr) end
+    return type(setting) == "number" and setting or DEFAULT_PRIORITY
+end
+
+--- Get the parsers enabled for a buffer.
 ---
 --- Parsers are not enabled implicitly: `enabled` must be true, a function
---- returning true, or a buffer-name pattern that matches. Gate and conflict
---- metadata are read before lazy metatables are attached. Each enabled parser
---- defaults its `name` to its key in `parsers`.
---- The symmetric conflict map is built during that same pass. A parser that
---- conflicts with an accepted parser is skipped, no matter which side declared
---- it. Equal priorities keep iteration order. When no enabled parser declares
---- conflicts, the conflict filter is skipped entirely.
+--- returning true, or a buffer-name pattern that matches. `enabled` is read
+--- before the lazy metatable is attached. The order is the config iteration
+--- order; it only breaks ties between links that are otherwise equal, since
+--- overlaps are settled per link by `collect_links`.
 ---
 --- @param bufnr integer
 --- @return url-open.ParserSpec[] parsers
 --- @return integer count
-local function sorted_enabled_parsers(bufnr)
-    local result = {}
-    local conflicts_by_name = nil -- created only when a conflict is declared
-    local count = 0
+local function enabled_parsers(bufnr)
+    local result, count = {}, 0
     local bufname = api.nvim_buf_get_name(bufnr)
 
-    -- Pass 1: gate parsers, assign names, build the symmetric conflict map,
-    -- and insert enabled parsers in priority order.
-    for key, parser in pairs(config.parsers) do
-        if parser then
-            --- @cast parser url-open.ParserSpec
-            -- No implicit enable: true, a passing predicate, or a buffer-name
-            -- pattern match opts the parser in.
-            if is_parser_enabled(parser.enabled, bufnr, bufname) then
-                if not parser.name then parser.name = key end
-                local name = parser.name
-                --- @cast name string
-
-                -- Store both directions so the later filter needs only lookups.
-                local conflict_names = parser.conflicts
-                --- @cast conflict_names string[]|nil
-                if conflict_names then
-                    for conflict_index = 1, #conflict_names do
-                        local other = conflict_names[conflict_index]
-                        conflicts_by_name = conflicts_by_name or {}
-
-                        local own = conflicts_by_name[name]
-                        if not own then
-                            own = {}
-                            conflicts_by_name[name] = own
-                        end
-                        own[other] = true
-
-                        local theirs = conflicts_by_name[other]
-                        if not theirs then
-                            theirs = {}
-                            conflicts_by_name[other] = theirs
-                        end
-                        theirs[name] = true
-                    end
-                end
-
-                local position = count + 1
-
-                -- Insertion sort keeps equal priorities in config iteration order.
-                while position > 1 and priority_before(parser, result[position - 1], bufnr) do
-                    result[position] = result[position - 1]
-                    position = position - 1
-                end
-
-                result[position] = lazy_parser(parser)
-                count = count + 1
-            end
+    for _, parser in pairs(config.parsers) do
+        if parser and is_parser_enabled(parser.enabled, bufnr, bufname) then
+            count = count + 1
+            result[count] = lazy_parser(parser)
         end
     end
 
-    -- Fast path: no conflicts declared, so no filter pass is needed.
-    if not conflicts_by_name then
-        return result, count
-    end
-
-    -- Pass 2: walk in priority order; accepting a parser blocks its conflicts.
-    local accepted, blocked, accepted_count = {}, {}, 0
-
-    for index = 1, count do
-        local parser = result[index]
-        local name = parser.name
-        --- @cast name string
-
-        if not blocked[name] then
-            accepted_count = accepted_count + 1
-            accepted[accepted_count] = parser
-
-            local related = conflicts_by_name[name]
-            if related then
-                for other in pairs(related) do
-                    blocked[other] = true
-                end
-            end
-        end
-    end
-
-    return accepted, accepted_count
+    return result, count
 end
 
 -- ============================================================================
@@ -325,139 +270,386 @@ local function find_pattern_matches(str, patterns)
 
     for index = 1, pattern_count do
         local pattern = pattern_list and pattern_list[index] or patterns
-        if type(pattern) == "string" then
-            --- @cast pattern string
-            -- `string.find` anchors `^` at `init`, so an anchored pattern may only
-            -- match once, at the start of the line.
-            local anchored = str_byte(pattern, 1) == BYTE_CARET
-            local init = 1
+        --- @cast pattern string
+        -- `string.find` anchors `^` at `init`, so an anchored pattern may only
+        -- match once, at the start of the line.
+        local anchored = str_byte(pattern, 1) == BYTE_CARET
+        local init = 1
 
-            while init <= str_len + 1 do
-                local match = make_match(str, pattern, str_find(str, pattern, init))
-                if not match then break end
+        while init <= str_len + 1 do
+            local match = make_match(str, pattern, str_find(str, pattern, init))
+            if not match then break end
 
-                if match.col_end >= match.col_start + 1 then
-                    count = count + 1
-                    matches = matches or {}
-                    matches[count] = match
-                    init = match.col_end + 1
-                else
-                    init = match.col_start + 2
-                end
-
-                if anchored then break end
+            if match.col_end >= match.col_start + 1 then
+                count = count + 1
+                matches = matches or {}
+                matches[count] = match
+                init = match.col_end + 1
+            else
+                init = match.col_start + 2
             end
+
+            if anchored then break end
         end
     end
 
     return matches, count
 end
 
---- Collect normalized links from a half-open row range.
+--- A link waiting to be accepted.
 ---
---- Links must land inside the range, so the caller's `clear` of the same range
---- always removes everything drawn from it.
+--- `row`, `first` and `last` copy the link's position so sorting and the
+--- overlap sweep never index into the link.
+---
+--- @class url-open.Candidate
+--- @field link url-open.Link
+--- @field parser url-open.ParserSpec parser that produced the link
+--- @field priority number lower wins
+--- @field row integer
+--- @field col_start integer link.col_start
+--- @field col_end integer link.col_end
+--- @field order integer discovery order, earlier wins ties
+--- @field resolved? boolean set while settling a cluster once it has been decided
+--- @field accepted? boolean set while settling a cluster when its link is kept
+
+--- Sort by row, then column. The discovery order keeps the sort deterministic
+--- because `table.sort` is not stable.
+---
+--- @param a url-open.Candidate
+--- @param b url-open.Candidate
+--- @return boolean
+local function candidate_by_position(a, b)
+    if a.row ~= b.row then return a.row < b.row end
+    if a.col_start ~= b.col_start then return a.col_start < b.col_start end
+    return a.order < b.order
+end
+
+--- Whether `a` should be settled before `b` inside an overlapping cluster.
+---
+--- Lower priority first, then the longer span, then the one found first.
+---
+--- @param a url-open.Candidate
+--- @param b url-open.Candidate
+--- @return boolean
+local function candidate_before(a, b)
+    if a.priority ~= b.priority then return a.priority < b.priority end
+
+    local a_length, b_length = a.col_end - a.col_start, b.col_end - b.col_start
+    if a_length ~= b_length then return a_length > b_length end
+
+    return a.order < b.order
+end
+
+
+--- Settle one cluster of mutually chained overlapping candidates.
+---
+--- Candidates are already sorted by row and starting column. Keep their original
+--- order intact so accepted links can be appended without another sort.
+---
+--- Resolution follows `candidate_before`:
+---   1. Lower priority wins.
+---   2. Longer ranges win when priorities are equal.
+---   3. Earlier discovery order breaks remaining ties.
+---
+--- A candidate is rejected immediately when it overlaps an already accepted
+--- candidate. Otherwise, its parser's `accept_on_conflict` callback decides
+--- whether it should be accepted:
+---   * No callback: accept.
+---   * Returns true: accept.
+---   * Returns false or nil: reject without reserving the range.
+---
+--- The blocking scan uses positional ordering to stop early. Once another
+--- candidate starts at or beyond `best.last`, all remaining candidates start
+--- too far to the right to overlap `best`.
+---
+--- Conflict clusters are expected to be small, so selecting candidates and
+--- checking accepted ranges with direct scans avoids temporary allocations
+--- and the overhead of maintaining an additional index.
+---
+--- @param candidates url-open.Candidate[] position-sorted candidates
+--- @param first_index integer first candidate of the cluster
+--- @param last_index integer last candidate of the cluster
+--- @param links url-open.Link[]
+--- @param link_count integer
+--- @param bufnr integer
+--- @return integer link_count
+local function settle_cluster(candidates, first_index, last_index, links, link_count, bufnr)
+    -- Process every candidate exactly once, in precedence order.
+    for _ = first_index, last_index do
+        -- Find the highest-precedence candidate that has not been processed.
+        local best
+
+        for i = first_index, last_index do
+            local candidate = candidates[i]
+
+            if not candidate.resolved
+                and (not best or candidate_before(candidate, best))
+            then
+                best = candidate
+            end
+        end
+
+        --- @cast best url-open.Candidate
+
+        -- Mark it immediately so the next iteration cannot select it again.
+        best.resolved = true
+
+        -- Candidate ranges use half-open intervals: [first, last).
+        -- Two ranges overlap when each starts before the other's exclusive end.
+        --
+        -- Since candidates are sorted by starting column, there is no reason
+        -- to inspect candidates starting at or beyond best.last.
+        local blocked = false
+
+        for i = first_index, last_index do
+            local other = candidates[i]
+
+            if other.col_start >= best.col_end then break end
+
+            -- Only accepted candidates can block. An accepted candidate
+            -- overlaps best when its exclusive end extends beyond best.first.
+            if other.accepted and other.col_end > best.col_start then
+                blocked = true
+                break
+            end
+        end
+
+        -- A blocked candidate is discarded without invoking its callback.
+        -- Otherwise, let its parser decide whether the candidate is valid.
+        if not blocked then
+            local parser = best.parser
+            local verify_on_conflict = parser.verify_on_conflict
+
+            if not verify_on_conflict
+                or verify_on_conflict(parser, best.link, bufnr) == true
+            then
+                best.accepted = true
+            end
+        end
+    end
+
+    -- Candidates have not been reordered, so this pass preserves positional
+    -- order even though they were evaluated according to precedence.
+    for i = first_index, last_index do
+        local candidate = candidates[i]
+
+        if candidate.accepted then
+            link_count = link_count + 1
+            links[link_count] = candidate.link
+        end
+    end
+
+    return link_count
+end
+
+--- Collect valid links from a buffer range and resolve overlapping candidates.
+---
+--- Phase 1 - Collection:
+--- Run every enabled parser against each non-empty line. Custom parsing and
+--- pattern matching can both produce candidates. Validate each link and store
+--- its position, priority, parser, and discovery order.
+---
+--- Phase 2 - Resolution:
+--- Sort candidates by row and starting column, then sweep through the sorted
+--- list to identify clusters of chained overlaps.
+---
+--- A cluster is a group of candidates on the same row whose ranges are
+--- connected through overlaps. `cluster_end` tracks the furthest exclusive
+--- endpoint encountered, allowing the sweep to detect chained overlaps
+--- without comparing every candidate against the entire list.
+---
+---   * A candidate outside any cluster is accepted directly.
+---   * Candidates inside a cluster compete according to `candidate_before`.
+---   * `accept_on_conflict` is consulted only when no accepted candidate blocks
+---     the candidate being considered.
+---
+--- The final links are non-overlapping and sorted by row, then by column.
 ---
 --- @param bufnr integer
---- @param first_row integer
---- @param last_row integer
+--- @param first_row integer 0-based inclusive row
+--- @param last_row integer 0-based exclusive row
 --- @param parsers url-open.ParserSpec[]
 --- @param parser_count integer
 --- @return url-open.Link[] links
 --- @return integer count
 local function collect_links(bufnr, first_row, last_row, parsers, parser_count)
+    -- No enabled parsers or no requested rows means there is nothing to collect.
+    if parser_count == 0 or first_row >= last_row then return {}, 0 end
+
     local lines = api.nvim_buf_get_lines(bufnr, first_row, last_row, false)
+    local line_count = #lines
 
-    local links, accepted_by_row = {}, {}
-    local link_count = 0
+    if line_count == 0 then return {}, 0 end
 
-    --- Accept one candidate. A parser-supplied row is kept, otherwise the
-    --- parsed row is used. Candidates overlapping an accepted link are rejected,
-    --- so earlier parsers (higher priority) win. Wrong parser types may error;
-    --- only invalid values are skipped.
+    --- @type url-open.Candidate[]
+    local candidates = {}
+    local candidate_count = 0
+
+    --- Validate and queue a parser-produced link.
     ---
-    --- A link's `hl_group` is left untouched: the renderer supplies the group
-    --- for the current pass, so cached parser links can be reused as-is.
+    --- A parser can target the current row or override `link.row` to place the
+    --- link on another row within the requested range.
     ---
-    --- @param candidate url-open.Link
-    --- @param row integer 0-based parsed row
-    local function accept_link(candidate, row)
-        local target_row = candidate.row or row
-        candidate.row = target_row
+    --- Coordinates are 0-based byte offsets with an exclusive ending column.
+    --- Invalid positions, empty URLs, and links outside the requested lines
+    --- are discarded before they enter the candidate list.
+    ---
+    --- @param link url-open.Link
+    --- @param row integer
+    --- @param parser url-open.ParserSpec
+    --- @param default_priority number
+    local function queue_link(link, row, parser, default_priority)
+        local target_row = link.row or row
+        link.row = target_row
 
-        -- Rows outside the range (or fractional) have no entry in `lines`.
         local target_line = lines[target_row - first_row + 1]
         if not target_line then return end
 
-        local first, last = candidate.col_start, candidate.col_end
-        if #candidate.url == 0 or first < 0 or last <= first or last > #target_line then return end
+        local first, last = link.col_start, link.col_end
+        if #link.url == 0 or first < 0 or last <= first or last > #target_line then return end
 
-        local accepted = accepted_by_row[target_row]
-        if not accepted then
-            accepted = {}
-            accepted_by_row[target_row] = accepted
-        end
+        -- A link-level priority overrides the parser's default priority.
+        local priority = link.priority
+        if type(priority) ~= "number" then priority = default_priority end
 
-        for index = 1, #accepted do
-            local other = accepted[index]
-            if first < other.col_end and last > other.col_start then return end
-        end
+        candidate_count = candidate_count + 1
+        candidates[candidate_count] = {
+            link = link,
+            parser = parser,
+            priority = priority,
+            row = target_row,
+            col_start = first,
+            col_end = last,
 
-        link_count = link_count + 1
-        links[link_count] = candidate
-        accepted[#accepted + 1] = candidate
+            -- Discovery order provides deterministic tie-breaking because
+            -- table.sort does not guarantee stable ordering.
+            order = candidate_count,
+        }
     end
 
-    for line_index = 1, #lines do
-        local line = lines[line_index]
-        if line ~= "" then
-            local row = first_row + line_index - 1
+    -- Phase 1: collect candidates from every enabled parser.
+    for parser_index = 1, parser_count do
+        local parser = parsers[parser_index]
 
-            for parser_index = 1, parser_count do
-                local parser = parsers[parser_index]
+        -- Resolve the parser's default priority once per collection pass,
+        -- rather than evaluating a priority function for every produced link.
+        local default_priority = parser_priority(parser.priority, bufnr)
 
-                local parse = parser.parse
+        local parse = parser.parse
+        local patterns = parser.pattern
+
+        -- Parser iteration order determines discovery order between otherwise
+        -- equal candidates.
+        for line_index = 1, line_count do
+            local line = lines[line_index]
+
+            if line ~= "" then
+                local row = first_row + line_index - 1
+
+                -- A parser may implement custom extraction independently of
+                -- pattern matching. Both mechanisms can produce candidates.
                 if parse then
-                    -- `parse` handlers own their ranges and may return nil.
                     local parsed = parse(parser, line, bufnr, row)
                     if parsed then
                         for index = 1, #parsed do
-                            accept_link(parsed[index], row)
+                            queue_link(parsed[index], row, parser, default_priority)
                         end
                     end
                 end
 
-                local patterns = parser.pattern
-                if type(patterns) == "function" then
-                    patterns = patterns(parser, line, bufnr, row)
+                -- Patterns can be static or generated separately for each line.
+                local line_patterns = patterns
+                if type(line_patterns) == "function" then
+                    line_patterns = line_patterns(parser, line, bufnr, row)
                 end
 
-                if patterns then
-                    local matches, match_count = find_pattern_matches(line, patterns)
-                    local resolve = parser.resolve
+                if line_patterns then
+                    -- Preserve the complete PatternMatch and its captures because
+                    -- the resolver may need them to construct the final link.
+                    local matches, match_count = find_pattern_matches(line, line_patterns)
                     --- @cast matches url-open.PatternMatch[]
+
+                    -- A resolver transforms a match into a link or rejects it.
+                    -- Without a resolver, the whole match becomes the URL.
+                    local resolve = parser.resolve
 
                     for index = 1, match_count do
                         local match = matches[index]
+
                         --- @type url-open.Link|nil
-                        local candidate
+                        local link
 
                         if resolve then
-                            candidate = resolve(parser, match, bufnr, row)
+                            link = resolve(parser, match, bufnr, row)
                         else
-                            candidate = {
+                            link = {
                                 col_start = match.col_start,
                                 col_end = match.col_end,
                                 url = match.value,
                             }
                         end
 
-                        -- Resolver `nil` rejects the match.
-                        if candidate then accept_link(candidate, row) end
+                        if link then
+                            queue_link(link, row, parser, default_priority)
+                        end
                     end
                 end
             end
         end
+    end
+
+    if candidate_count == 0 then return {}, 0 end
+
+    -- Phase 2: sort once so candidates are grouped by row and starting column.
+    -- The discovery order provides deterministic ordering for equal positions.
+    if candidate_count > 1 then
+        tbl_sort(candidates, candidate_by_position)
+    end
+
+    local links, link_count = {}, 0
+    local index = 1
+
+    -- Sweep the sorted candidates from left to right, resolving one cluster
+    -- at a time. Non-overlapping candidates bypass conflict resolution.
+    while index <= candidate_count do
+        local head = candidates[index]
+        local cluster_row, cluster_end = head.row, head.col_end
+        local stop = index
+
+        -- Extend the current cluster while the next candidate belongs to the
+        -- same row and starts before the furthest endpoint in this cluster.
+        --
+        -- Updating cluster_end handles chained overlaps where a candidate
+        -- overlaps a previous candidate but does not overlap the cluster head.
+        while stop < candidate_count do
+            local next_candidate = candidates[stop + 1]
+
+            -- A different row or a start at the exclusive boundary begins
+            -- a separate cluster. Merely touching ranges do not overlap.
+            if next_candidate.row ~= cluster_row or next_candidate.col_start >= cluster_end then
+                break
+            end
+
+            -- Track the furthest endpoint so chained overlaps remain grouped.
+            if next_candidate.col_end > cluster_end then
+                cluster_end = next_candidate.col_end
+            end
+
+            stop = stop + 1
+        end
+
+        if stop == index then
+            -- A singleton cannot conflict with another candidate, so accept it
+            -- directly without invoking accept_on_conflict.
+            link_count = link_count + 1
+            links[link_count] = head.link
+        else
+            -- Resolve the entire overlapping cluster according to precedence.
+            link_count = settle_cluster(candidates, index, stop, links, link_count, bufnr)
+        end
+
+        -- Continue immediately after the current cluster.
+        index = stop + 1
     end
 
     return links, link_count
@@ -467,56 +659,48 @@ end
 -- Cursor row cache and link
 -- ============================================================================
 
---- Sort links by their first column.
----
---- @param a url-open.Link
---- @param b url-open.Link
---- @return boolean
-local function compare_links_by_col_start(a, b)
-    return a.col_start < b.col_start
-end
-
 --- Choose the link that best matches a byte column.
 ---
 --- `links` must be sorted by `col_start`; they never overlap, so `col_end` is
 --- ascending too. The first link ending after `col` either contains it
---- or is the first one to its right. Unless `open_only_on_url` is set, a column
---- past every URL falls back to the last one on the row. Highlighting and
---- opening both use this, so the highlight always shows what will be opened.
+--- or is the first one to its right. Unless `exact_cursor_match` is set, a column
+--- past every URL falls back to the last one on the row.
+---
+--- Highlighting and opening both use this, so the highlight always shows what
+--- will be opened.
 ---
 --- @param links url-open.Link[]
 --- @param col integer 0-based byte column
 --- @return url-open.Link|nil
 local function pick_link(links, col)
     local count = #links
-    local only_on_url = config.exact_cursor_match
+    local exact_cursor_match = config.exact_cursor_match
 
     for index = 1, count do
         local link = links[index]
 
         if col < link.col_end then
-            if link.col_start <= col or not only_on_url then return link end
+            if link.col_start <= col or not exact_cursor_match then return link end
             return nil
         end
     end
 
-    if count > 0 and not only_on_url then return links[count] end
+    if count > 0 and not exact_cursor_match then return links[count] end
     return nil
 end
 
 --- Remove only the drawn highlight; the parsed row stays cached.
-local function clear_cursor_highlight()
-    local c = state.cursor
-    if not c.link then return end
+local function clear_active_link()
+    if not cursor.link then return end
 
-    if api.nvim_buf_is_valid(c.bufnr) then Renderer.clear(c.bufnr, CURSOR_NAMESPACE) end
-    c.link = nil
+    Renderer.clear(cursor.bufnr, ACTIVE_LINK_NAMESPACE)
+    cursor.link = nil
 end
 
 --- Forget the cached row without touching extmarks.
 local function forget_cursor_state()
-    local c = state.cursor
-    c.win, c.bufnr, c.row, c.tick, c.links, c.link = nil, nil, nil, nil, nil, nil
+    cursor.win, cursor.bufnr, cursor.row, cursor.tick, cursor.links, cursor.link =
+        nil, nil, nil, nil, nil, nil
 end
 
 --- Remove the highlight and forget the cached row.
@@ -525,14 +709,13 @@ end
 ---
 --- @param bufnr? integer
 local function clear_cursor_state(bufnr)
-    local c = state.cursor
-    if bufnr and c.bufnr ~= bufnr then return end
+    if bufnr and cursor.bufnr ~= bufnr then return end
 
-    clear_cursor_highlight()
+    clear_active_link()
     forget_cursor_state()
 end
 
---- Return the sorted links for one row.
+--- Return the links for one row, sorted by `col_start`.
 ---
 --- Cursor highlighting and open-under-cursor both need the links for the row
 --- the cursor is on, so this is their single entry point. It returns the cached
@@ -544,9 +727,11 @@ end
 --- clearing. `force` bypasses the cache when the caller must see fresh parser
 --- output after events such as a reload or a colorscheme change.
 ---
---- Links are sorted by `col_start` because `pick_link` and extmark rendering
---- expect left-to-right order. The count is returned with the array so callers
---- can avoid a second `#links`.
+--- Conflict callback results are cached together with the parsed links.
+---
+--- `collect_links` already returns links in row and column order, which is what
+--- `pick_link` and extmark rendering expect, so no sorting happens here. The
+--- count is returned with the array so callers can avoid a second `#links`.
 ---
 --- @param bufnr integer
 --- @param row integer 0-based
@@ -554,32 +739,29 @@ end
 --- @return url-open.Link[] links
 --- @return integer count
 local function row_links(bufnr, row, force)
-    local c = state.cursor
+    local tick = api.nvim_buf_get_changedtick(bufnr)
 
     -- Reuse the same table when possible. Keeping object identity lets
     -- refresh_cursor_link() skip a redraw when the picked link is unchanged.
-    if not force and c.links
-        and c.bufnr == bufnr
-        and c.row == row
-        and c.tick == api.nvim_buf_get_changedtick(bufnr)
+    if not force and cursor.links
+        and cursor.bufnr == bufnr
+        and cursor.row == row
+        and cursor.tick == tick
     then
-        return c.links, #c.links
+        return cursor.links, #cursor.links
     end
 
     -- A different buffer or row cannot reuse the cursor cache. Reset also drops
     -- the highlight tied to the old location.
-    if c.bufnr ~= bufnr or c.row ~= row then clear_cursor_state() end
+    if cursor.bufnr ~= bufnr or cursor.row ~= row then clear_cursor_state() end
 
     -- Parse only this row. Parsers may still place a link on another row by
     -- returning `row`; collect_links() handles that case.
-    local parsers, parser_count = sorted_enabled_parsers(bufnr)
+    local parsers, parser_count = enabled_parsers(bufnr)
     local links, count = collect_links(bufnr, row, row + 1, parsers, parser_count)
 
-    -- Sort once here so both highlighting and opening consume the same order.
-    if count > 1 then tbl_sort(links, compare_links_by_col_start) end
-
     -- Stamp the cache with the buffer state that produced these links.
-    c.bufnr, c.row, c.tick, c.links = bufnr, row, api.nvim_buf_get_changedtick(bufnr), links
+    cursor.bufnr, cursor.row, cursor.tick, cursor.links = bufnr, row, tick, links
 
     return links, count
 end
@@ -587,8 +769,8 @@ end
 --- Refresh only the URL the cursor would open.
 ---
 --- @param force? boolean
-local function refresh_cursor_link(force)
-    if not state.enabled then return end
+local function render_active_link(force)
+    if not enabled then return end
 
     local active = config.highlight.active
     if active.enabled == false then
@@ -607,14 +789,12 @@ local function refresh_cursor_link(force)
     local pos = api.nvim_win_get_cursor(win)
     local row, col = pos[1] - 1, pos[2]
 
-    local c = state.cursor
-
     -- Cursor still inside the highlighted URL: it always wins, nothing changes.
     -- `row_links` clears the cache when the buffer or row changed.
-    local shown = c.link
-    if not force and shown
-        and c.bufnr == bufnr and c.row == row and c.win == win
-        and shown.col_start <= col and col < shown.col_end
+    local link_shown = cursor.link
+    if not force and link_shown
+        and cursor.bufnr == bufnr and cursor.row == row and cursor.win == win
+        and link_shown.col_start <= col and col < link_shown.col_end
     then
         return
     end
@@ -622,15 +802,15 @@ local function refresh_cursor_link(force)
     local link = pick_link(row_links(bufnr, row, force), col)
 
     -- Same target as before (the cache keeps object identity): no redraw.
-    if not force and link == c.link and c.win == win then return end
+    if not force and link == cursor.link and cursor.win == win then return end
 
     -- `render` adds an extmark without a stable id, so drop the previous one.
     -- `row_links` may already have cleared it after a buffer/row change.
-    clear_cursor_highlight()
+    clear_active_link()
 
-    c.win = link and win or nil
-    c.link = link
-    if link then Renderer.render(bufnr, CURSOR_NAMESPACE, link, active.hl_group) end
+    cursor.win = link and win or nil
+    cursor.link = link
+    if link then Renderer.render(bufnr, ACTIVE_LINK_NAMESPACE, link, active.hl_group) end
 end
 
 -- ============================================================================
@@ -645,13 +825,13 @@ end
 --- @param parsers url-open.ParserSpec[]
 --- @param parser_count integer
 local function render_links_in_range(bufnr, first_row, last_row, parsers, parser_count)
-    Renderer.clear(bufnr, BASE_NAMESPACE, first_row, last_row)
+    Renderer.clear(bufnr, LINK_NAMESPACE, first_row, last_row)
 
     local l = config.highlight.link
     if l.enabled == false or parser_count == 0 then return end
 
     local links, count = collect_links(bufnr, first_row, last_row, parsers, parser_count)
-    if count > 0 then Renderer.render_many(bufnr, BASE_NAMESPACE, links, l.hl_group) end
+    if count > 0 then Renderer.render_many(bufnr, LINK_NAMESPACE, links, l.hl_group) end
 end
 
 --- Get the visible rows of a window.
@@ -676,16 +856,16 @@ end
 ---
 --- @param bufnr integer
 local function clear_buffer_highlights(bufnr)
-    Renderer.clear(bufnr, BASE_NAMESPACE)
-    Renderer.clear(bufnr, CURSOR_NAMESPACE)
+    Renderer.clear(bufnr, LINK_NAMESPACE)
+    Renderer.clear(bufnr, ACTIVE_LINK_NAMESPACE)
 end
 
 --- Clear all state and links owned by a buffer.
 ---
 --- @param bufnr integer
 local function clear_buffer_state(bufnr)
-    state.dirty[bufnr] = nil
-    if state.cursor.bufnr == bufnr then forget_cursor_state() end
+    buffers[bufnr].dirty = nil
+    if cursor.bufnr == bufnr then forget_cursor_state() end
     clear_buffer_highlights(bufnr)
 end
 
@@ -693,9 +873,7 @@ end
 ---
 --- @param bufnr integer
 local function forget_buffer(bufnr)
-    state.attached[bufnr] = nil
-    state.dirty[bufnr] = nil
-    state.disabled[bufnr] = nil
+    buffers[bufnr] = nil
     clear_cursor_state(bufnr)
 end
 
@@ -706,14 +884,15 @@ end
 --- Flush dirty rows, clipped to the currently visible viewport.
 ---
 --- @param bufnr integer
---- @param expected url-open.core.DirtyInterval[]
+--- @param expected url-open.BufferState.DirtyInterval[]
 local function flush_dirty_rows(bufnr, expected)
-    if state.dirty[bufnr] ~= expected then return end
+    local b = buffers[bufnr]
+    if b.dirty ~= expected then return end
 
     -- Consume the batch before rendering so callbacks can queue a fresh batch.
-    state.dirty[bufnr] = nil
+    b.dirty = nil
 
-    if not state.enabled or not api.nvim_buf_is_loaded(bufnr) then return end
+    if not enabled or not api.nvim_buf_is_loaded(bufnr) then return end
 
     if is_buffer_skipped(bufnr) then
         clear_buffer_state(bufnr)
@@ -753,7 +932,7 @@ local function flush_dirty_rows(bufnr, expected)
         end
 
         -- Enabled parsers are resolved once and shared by every clipped range.
-        local parsers, parser_count = sorted_enabled_parsers(bufnr)
+        local parsers, parser_count = enabled_parsers(bufnr)
 
         -- Adjacent or overlapping clipped ranges are rendered in one pass.
         local first, last = ranges[1][1], ranges[1][2]
@@ -773,7 +952,7 @@ local function flush_dirty_rows(bufnr, expected)
     end
 
     -- An edit may have dropped the highlight; restore it for the current buffer.
-    if api.nvim_get_current_buf() == bufnr then refresh_cursor_link(true) end
+    if api.nvim_get_current_buf() == bufnr then render_active_link(true) end
 end
 
 --- Add rows to the pending render batch.
@@ -785,11 +964,12 @@ end
 --- @param first_row integer
 --- @param last_row number 0-based exclusive row, possibly math.huge
 local function mark_dirty_rows(bufnr, first_row, last_row)
-    local dirty = state.dirty[bufnr]
+    local b = buffers[bufnr]
+    local dirty = b.dirty
 
     if not dirty then
         dirty = {}
-        state.dirty[bufnr] = dirty
+        b.dirty = dirty
 
         defer_fn(function()
             flush_dirty_rows(bufnr, dirty)
@@ -826,16 +1006,18 @@ end
 ---
 --- @param bufnr integer
 local function attach_buffer_tracking(bufnr)
-    if state.attached[bufnr] then return end
+    local b = buffers[bufnr]
+    if b.token then return end
 
     local token = {}
 
     local ok = api.nvim_buf_attach(bufnr, false, {
         on_lines = function(_, buf, _, first_row, last_row, new_last_row)
-            if state.attached[buf] ~= token then return true end
+            local cur = buffers[buf]
+            if cur.token ~= token then return true end
 
-            if not state.enabled or is_buffer_skipped(buf) then
-                state.attached[buf] = nil
+            if not enabled or is_buffer_skipped(buf) then
+                cur.token = nil
                 clear_buffer_state(buf)
                 return true
             end
@@ -848,12 +1030,11 @@ local function attach_buffer_tracking(bufnr)
 
             -- The parsed row validates itself through changedtick; only the drawn
             -- highlight can be wrong, and only for edits at or above its row.
-            local c = state.cursor
-            if c.bufnr == buf and first_row <= c.row then clear_cursor_highlight() end
+            if cursor.bufnr == buf and first_row <= cursor.row then clear_active_link() end
         end,
 
         on_reload = function(_, buf)
-            if state.attached[buf] ~= token or not state.enabled then return end
+            if buffers[buf].token ~= token or not enabled then return end
 
             if is_buffer_skipped(buf) then
                 clear_buffer_state(buf)
@@ -864,14 +1045,15 @@ local function attach_buffer_tracking(bufnr)
             clear_cursor_state(buf)
         end,
 
+        -- Only one attachment is alive per buffer (`token` gates re-attach), so
+        -- no token check is needed. Forgetting here also removes any empty entry
+        -- a late callback recreated after `BufWipeout`.
         on_detach = function(_, buf)
-            if state.attached[buf] == token then
-                forget_buffer(buf)
-            end
+            forget_buffer(buf)
         end,
     })
 
-    if ok then state.attached[bufnr] = token end
+    if ok then b.token = token end
 end
 
 -- ============================================================================
@@ -920,7 +1102,7 @@ end
 ---
 --- @param bufnr? integer
 local function schedule_tabpage_windows(bufnr)
-    if not state.enabled then return end
+    if not enabled then return end
 
     local winnrs = api.nvim_tabpage_list_wins(0)
     for i = 1, #winnrs do
@@ -957,31 +1139,31 @@ function M.enable_highlighting(bufnr)
     if bufnr then
         if not api.nvim_buf_is_valid(bufnr) then return end
 
-        state.disabled[bufnr] = nil
-        if state.enabled then
+        buffers[bufnr].disabled = nil
+
+        if enabled then
             schedule_tabpage_windows(bufnr)
-            if api.nvim_get_current_buf() == bufnr then refresh_cursor_link(true) end
+            if api.nvim_get_current_buf() == bufnr then render_active_link(true) end
         end
         return
     end
 
     -- Global: re-enable every buffer, registering autocmds on a cold start.
-    state.disabled = {}
+    -- Only `disabled` is reset: `token` and `dirty` must survive.
+    for _, b in pairs(buffers) do b.disabled = nil end
 
-    if state.enabled then
+    if enabled then
         schedule_tabpage_windows()
-        refresh_cursor_link(true)
+        render_active_link(true)
         return
     end
-    state.enabled = true
+    enabled = true
 
     local group = api.nvim_create_augroup(AUGROUP_NAME, { clear = true })
 
     api.nvim_create_autocmd({
-        "BufWipeout",
         "BufWinEnter",
         "WinEnter",
-        "BufEnter",
         "WinScrolled",
         "TabEnter",
         "CursorMoved",
@@ -990,9 +1172,7 @@ function M.enable_highlighting(bufnr)
         group = group,
         callback = function(args)
             local event = args.event
-            if event == "BufWipeout" then
-                forget_buffer(args.buf)
-            elseif event == "WinScrolled" then
+            if event == "WinScrolled" then
                 for key, change in pairs(vim.v.event) do
                     -- Event dictionary keys are strings; window IDs are numeric.
                     local win = key ~= "all" and tonumber(key)
@@ -1000,20 +1180,18 @@ function M.enable_highlighting(bufnr)
                 end
             elseif event == "TabEnter" then
                 schedule_tabpage_windows()
-                refresh_cursor_link(true)
+                render_active_link(true)
             elseif event == "CursorMoved" or event == "CursorMovedI" then
-                refresh_cursor_link()
-            elseif event == "WinEnter" or event == "BufEnter" then
-                refresh_cursor_link(true)
-            else -- BufWinEnter
+                render_active_link()
+            else -- BufWinEnter, WinEnter
                 schedule_window_render(api.nvim_get_current_win())
-                refresh_cursor_link(true)
+                render_active_link(true)
             end
         end,
     })
 
     schedule_tabpage_windows()
-    refresh_cursor_link()
+    render_active_link()
 end
 
 --- Disable automatic URL highlighting.
@@ -1030,17 +1208,21 @@ function M.disable_highlighting(bufnr)
     if bufnr then
         if not api.nvim_buf_is_valid(bufnr) then return end
 
-        state.disabled[bufnr] = true
+        buffers[bufnr].disabled = true
         clear_buffer_state(bufnr)
         return
     end
 
     -- Global: always tear down and clear every mark, even when already off.
-    state.enabled = false
-    state.disabled = {}
+    enabled = false
 
-    -- Stale debounce callbacks fail the identity check after this replacement.
-    state.dirty = {}
+    -- Reset fields in place: replacing `buffers` would lose `token` and make
+    -- already-attached buffers attach a second time.
+    for _, b in pairs(buffers) do
+        b.disabled = nil
+        -- Stale debounce callbacks fail the identity check after this reset.
+        b.dirty = nil
+    end
     forget_cursor_state()
 
     pcall(api.nvim_del_augroup_by_name, AUGROUP_NAME)
