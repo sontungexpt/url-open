@@ -1,59 +1,334 @@
---- Docker/container image references in Dockerfiles.
+--- Docker Hub image references in Dockerfiles.
+---
+--- Recognizes:
+---   * `FROM ubuntu`
+---   * `FROM ubuntu:24.04`
+---   * `FROM ubuntu@sha256:<digest>`
+---   * `FROM user/image:tag`
+---   * `FROM --platform=linux/amd64 alpine`
+---   * `FROM --platform=$BUILDPLATFORM golang:1.24 AS build`
+---
+--- Only unqualified Docker Hub references are resolved.
+--- Registry-qualified images, dynamic image references, and `scratch`
+--- are excluded.
+---
+--- Image tags and digests are validated but excluded from the generated URL.
+--- Official images use Docker Hub's `_/` URL namespace.
 
-local str_find, str_sub = string.find, string.sub
-
-local shared = require("url-open.parsers.shared.util")
-local trim_punctuation = shared.trim_trailing_punctuation
+local str_byte, str_find, str_sub = string.byte, string.find, string.sub
 
 local DOCKER_USER_URL = "https://hub.docker.com/r/"
 local DOCKER_IMAGE_URL = "https://hub.docker.com/_/"
 
-local PATTERNS = { "^FROM%s+()([%w%.%-_:/]+)" }
+local MAX_NAME_LEN = 255
+local MAX_TAG_LEN = 128
 
---- Reject registry-qualified images such as ghcr.io/owner/image:tag.
-local function is_hub(name)
-	local slash = str_find(name, "/", 1, true)
-	local registry = slash and str_sub(name, 1, slash - 1) or ""
-	return not (str_find(registry, ".", 1, true) or str_find(registry, ":", 1, true))
+local DOT, UNDERSCORE, HYPHEN = 46, 95, 45
+
+-- Dockerfile instructions are case-insensitive.
+-- Captures:
+--   1. 0-based reference start + 1 (Lua position)
+--   2. image reference
+local IMAGE_PATTERN = "^[ \t]*[Ff][Rr][Oo][Mm][ \t]+()([%w%._:/@%+%-]+)"
+local PLATFORM_PATTERN =
+	"^[ \t]*[Ff][Rr][Oo][Mm][ \t]+%-%-platform=[^ \t]+[ \t]+()([%w%._:/@%+%-]+)"
+
+-- ============================================================================
+-- Validation
+-- ============================================================================
+
+---@param byte integer|nil
+---@return boolean
+local function is_lower_alnum(byte)
+	return byte ~= nil
+		and ((byte >= 97 and byte <= 122) or (byte >= 48 and byte <= 57))
 end
 
---- Get the image name before its tag.
-local function name_before_tag(ref)
-	local last = 0
+---@param byte integer|nil
+---@return boolean
+local function is_ascii_alpha(byte)
+	return byte ~= nil
+		and ((byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122))
+end
+
+--- Validate a Docker repository name component.
+---
+--- Supports Docker's separators:
+---   * Single period: `my.image`
+---   * Single or double underscore: `my_image`, `my__image`
+---   * One or more hyphens: `my-image`, `my--image`
+---@param value string
+---@return boolean
+local function is_valid_component(value)
+	local len = #value
+
+	if len == 0
+		or not is_lower_alnum(str_byte(value, 1))
+		or not is_lower_alnum(str_byte(value, len))
+	then
+		return false
+	end
+
+	local index = 1
+
+	while index <= len do
+		local byte = str_byte(value, index)
+
+		if is_lower_alnum(byte) then
+			index = index + 1
+
+		elseif byte == DOT then
+			index = index + 1
+
+			if not is_lower_alnum(str_byte(value, index)) then
+				return false
+			end
+
+		elseif byte == UNDERSCORE then
+			index = index + 1
+
+			if str_byte(value, index) == UNDERSCORE then
+				index = index + 1
+			end
+
+			if not is_lower_alnum(str_byte(value, index)) then
+				return false
+			end
+
+		elseif byte == HYPHEN then
+			repeat
+				index = index + 1
+			until str_byte(value, index) ~= HYPHEN
+
+			if not is_lower_alnum(str_byte(value, index)) then
+				return false
+			end
+
+		else
+			return false
+		end
+	end
+
+	return true
+end
+
+---@param tag string
+---@return boolean
+local function is_valid_tag(tag)
+	return #tag > 0
+		and #tag <= MAX_TAG_LEN
+		and str_find(tag, "^[A-Za-z0-9_][A-Za-z0-9_.%-]*$") ~= nil
+end
+
+--- Validate a digest algorithm.
+---@param algorithm string
+---@return boolean
+local function is_valid_digest_algorithm(algorithm)
+	local len = #algorithm
+
+	if len == 0 or not is_ascii_alpha(str_byte(algorithm, 1)) then
+		return false
+	end
+
+	local index = 1
+
+	while index <= len do
+		local byte = str_byte(algorithm, index)
+
+		if is_ascii_alpha(byte) or (byte >= 48 and byte <= 57) then
+			index = index + 1
+		elseif byte == HYPHEN or byte == UNDERSCORE or byte == DOT or byte == 43 then
+			index = index + 1
+
+			if not is_ascii_alpha(str_byte(algorithm, index)) then
+				return false
+			end
+		else
+			return false
+		end
+	end
+
+	return true
+end
+
+---@param digest string
+---@return boolean
+local function is_valid_digest(digest)
+	local colon = str_find(digest, ":", 1, true)
+
+	if not colon then
+		return false
+	end
+
+	local algorithm = str_sub(digest, 1, colon - 1)
+	local encoded = str_sub(digest, colon + 1)
+
+	return is_valid_digest_algorithm(algorithm)
+		and #encoded >= 32
+		and #encoded % 2 == 0
+		and str_find(encoded, "^[%x]+$") ~= nil
+end
+
+-- ============================================================================
+-- Reference parsing
+-- ============================================================================
+
+--- Extract and validate the repository name from an image reference.
+---
+--- Supports:
+---   * `image`
+---   * `image:tag`
+---   * `image@sha256:digest`
+---   * `image:tag@sha256:digest`
+---
+---@param ref string
+---@return string|nil name repository name without tag or digest
+local function parse_reference(ref)
+	if ref == "" then
+		return nil
+	end
+
+	local name_end = #ref
+
+	-- Digest is always the final reference component.
+	local at = str_find(ref, "@", 1, true)
+
+	if at then
+		if str_find(ref, "@", at + 1, true)
+			or not is_valid_digest(str_sub(ref, at + 1))
+		then
+			return nil
+		end
+
+		name_end = at - 1
+	end
+
+	-- A colon after the last slash separates the optional tag.
+	local last_slash = 0
 	local slash = str_find(ref, "/", 1, true)
-	while slash do
-		last = slash
+
+	while slash and slash < name_end do
+		last_slash = slash
 		slash = str_find(ref, "/", slash + 1, true)
 	end
 
-	local colon = str_find(ref, ":", last + 1, true)
-	if not colon then return nil end
-	return str_sub(ref, 1, colon - 1)
+	local colon = str_find(ref, ":", last_slash + 1, true)
+
+	if colon and colon < name_end then
+		local tag = str_sub(ref, colon + 1, name_end)
+
+		if not is_valid_tag(tag) then
+			return nil
+		end
+
+		name_end = colon - 1
+	end
+
+	local name = str_sub(ref, 1, name_end)
+
+	if name == "" or #name > MAX_NAME_LEN then
+		return nil
+	end
+
+	return name
 end
 
---- @type url-open.Parser
+--- Resolve an unqualified Docker Hub repository.
+---
+--- Single-component names refer to official images.
+--- Two-component names refer to namespace/repository.
+---
+--- Explicit registry domains, ports, and localhost references are rejected.
+---
+---@param name string
+---@return string|nil url
+local function resolve_hub(name)
+	local slash = str_find(name, "/", 1, true)
+	local namespace, repository
+
+	if slash then
+		if str_find(name, "/", slash + 1, true) then
+			return nil
+		end
+
+		namespace = str_sub(name, 1, slash - 1)
+		repository = str_sub(name, slash + 1)
+
+		-- Reject registry-qualified references.
+		if namespace == "localhost"
+			or str_find(namespace, ".", 1, true)
+			or str_find(namespace, ":", 1, true)
+		then
+			return nil
+		end
+
+		if not is_valid_component(namespace) then
+			return nil
+		end
+	else
+		repository = name
+	end
+
+	if not is_valid_component(repository) then
+		return nil
+	end
+
+	-- `scratch` is a special Docker build image, not a Hub repository.
+	if not namespace and repository == "scratch" then
+		return nil
+	end
+
+	-- Docker Hub's official namespace is `library`.
+	if not namespace or namespace == "library" then
+		return DOCKER_IMAGE_URL .. repository .. "/"
+	end
+
+	return DOCKER_USER_URL .. namespace .. "/" .. repository .. "/"
+end
+
+-- ============================================================================
+-- Parser
+-- ============================================================================
+
+---@type url-open.Parser
 return {
-	pattern = PATTERNS,
+	pattern = {
+		PLATFORM_PATTERN,
+		IMAGE_PATTERN,
+	},
+
 	resolve = function(_, match, line)
-		local captures = match.captures
+		local pos, ref = match.captures[1], match.captures[2]
 
-		local pos, ref = captures[1], captures[2]
-		--- @cast pos integer
-		--- @cast ref string
+		if type(pos) ~= "number" or type(ref) ~= "string" then
+			return nil
+		end
 
-		local raw = name_before_tag(ref)
-		if not raw then return nil end
+		-- Do not accept partial tokens such as `alpine#invalid`.
+		local next_byte = str_byte(line, match.col_end + 1)
 
-		local name = trim_punctuation(raw)
-		if name == "" then return nil end
-		if not is_hub(name) then return nil end
+		if next_byte and next_byte ~= 32 and next_byte ~= 9 then
+			return nil
+		end
 
-		local prefix = str_find(name, "/", 1, true) and DOCKER_USER_URL or DOCKER_IMAGE_URL
-		local col = pos - 1
+		local name = parse_reference(ref)
+
+		if not name then
+			return nil
+		end
+
+		local url = resolve_hub(name)
+
+		if not url then
+			return nil
+		end
+
+		local col_start = pos - 1
+
 		return {
-			col_start = col,
-			col_end = col + #name,
-			url = prefix .. name .. "/",
+			col_start = col_start,
+			col_end = col_start + #name,
+			url = url,
 		}
 	end,
 }

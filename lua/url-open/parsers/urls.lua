@@ -6,8 +6,7 @@
 local str_find, str_sub = string.find, string.sub
 local str_byte, str_match, str_lower = string.byte, string.match, string.lower
 
-local shared = require("url-open.parsers.shared.util")
-local trim_punctuation = shared.trim_trailing_punctuation
+local trim_trailing_punctuation = require("url-open.parsers.shared.util").trim_trailing_punctuation
 
 -- Parentheses are valid URL characters, including nested parentheses.
 -- Unmatched trailing closing parentheses are handled by trim_punctuation.
@@ -78,7 +77,7 @@ end
 local function build(col_start, raw, angle_autolink)
     -- Angle brackets already delimit the URI, so trailing punctuation
     -- inside them must remain part of the URL.
-    local url = angle_autolink and raw or trim_punctuation(raw)
+    local url = angle_autolink and raw or trim_trailing_punctuation(raw)
     if url == "" then return nil end
 
     if angle_autolink and not is_openable_angle_url(url) then
