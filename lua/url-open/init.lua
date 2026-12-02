@@ -1293,9 +1293,9 @@ function M.setup(opts)
     if opts then Config.override(opts) end
 
     if config.native_mapping then
-        vim.keymap.set("n", "gx", function()
-            M.open_url_under_cursor()
-        end, { desc = "Open URL under cursor" })
+        vim.keymap.set("n", "gx", M.open_url_under_cursor, {
+            desc = "Open URL under cursor",
+        })
     end
 
     M.enable_highlighting()
