@@ -1,7 +1,5 @@
 --- NuGet package references in MSBuild projects and packages.config.
 
-local str_find = string.find
-
 local NUGET_URL = "https://www.nuget.org/packages/"
 
 local PATTERNS = {
@@ -16,9 +14,6 @@ return {
     pattern = PATTERNS,
 
     resolve = function(_, match, line)
-        local comment = str_find(line, "<!--", 1, true)
-        if comment and comment <= match.col_start then return nil end
-
         local pos = match.captures[1]
         --- @cast pos integer
 
