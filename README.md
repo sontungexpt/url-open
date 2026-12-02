@@ -483,7 +483,7 @@ Control fields (`name`, `enabled`, `priority`, `config`, `path`) belong in the
 | `config?` | `table<string, any>` | Free-form options passed to your parser (unused by `url-open` itself). |
 | `path?` | `string` | Lazy require path to a parser module. The module is loaded on first use. |
 | `pattern?` | `string` \| `string[]` \| `fun(parser: Parser, line: string, bufnr: integer, row: integer): string\|string[]\|nil` | Lua pattern(s) to search each line with. |
-| `resolve?` | `fun(parser: Parser, match: PatternMatch, bufnr: integer, row: integer): Link\|nil` | Turns one `pattern` match into a `Link`. Optional: without it, the whole match becomes the URL. Return `nil` to ignore it. |
+| `resolve?` | `fun(parser: Parser, match: PatternMatch, line: string, bufnr: integer, row: integer): Link\|nil` | Turns one `pattern` match into a `Link`. Optional: without it, the whole match becomes the URL. Return `nil` to ignore it. |
 | `verify_on_conflict?` | `fun(parser: Parser, link: Link, bufnr: integer): boolean\|nil` | Verifies an overlapping match to reject false positives (e.g. a path that does not exist), letting the next candidate be considered. Return `true` to accept; `false` or `nil` lets the next candidate try. |
 | `parse?` | `fun(parser: Parser, line: string, bufnr: integer, row: integer): Link[]\|nil` | Full control: return every link found in `line`. |
 

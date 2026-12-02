@@ -571,7 +571,7 @@ local function collect_links(bufnr, first_row, last_row, parsers, parser_count)
                         local link
 
                         if resolve then
-                            link = resolve(parser, match, bufnr, row)
+                            link = resolve(parser, match, line, bufnr, row)
                         else
                             link = {
                                 col_start = match.col_start,

@@ -14,7 +14,7 @@ return {
 		"brew [\"']()([^%s\"']+)[\"']",
 		"cask [\"']()([^%s\"']+)[\"']",
 	},
-	resolve = function(_, match)
+	resolve = function(_, match, line)
 		local prefix = str_sub(match.value, 1, 4) == "brew" and FORMULA_URL or CASK_URL
 		local captures = match.captures
 

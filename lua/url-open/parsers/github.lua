@@ -36,7 +36,7 @@ return {
 	pattern = {
 		"([\"'])([A-Za-z0-9%-]+/[A-Za-z0-9._%-]+)%1",
 	},
-	resolve = function(_, match)
+	resolve = function(_, match, line)
 		local text = match.captures[2]
 		--- @cast text string
 

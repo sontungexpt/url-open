@@ -77,7 +77,7 @@ return {
 		"%f[%w]sourcehut:(~[A-Za-z0-9._%-]+/[A-Za-z0-9._%-]+)",
 		"%f[%w]nixpkgs#([A-Za-z0-9._%-]+)",
 	},
-	resolve = function(_, match)
+	resolve = function(_, match, line)
 		local value = match.value
 		local ref = match.captures[1]
 		--- @cast ref string

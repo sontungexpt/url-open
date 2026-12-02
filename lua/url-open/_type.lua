@@ -56,7 +56,7 @@
 ---@field pattern? url-open.Parser.Pattern|fun(parser: url-open.ParserSpec, line: string, bufnr: integer, row: integer): url-open.Parser.Pattern|nil
 --- Turn a pattern match into a link; nil rejects that match. Without `resolve`,
 --- the whole match becomes the URL.
----@field resolve? fun(parser: url-open.ParserSpec, match: url-open.PatternMatch, bufnr: integer, row: integer): url-open.Link|nil
+---@field resolve? fun(parser: url-open.ParserSpec, match: url-open.PatternMatch, line: string, bufnr: integer, row: integer): url-open.Link|nil
 --- Verify an overlapping match to prevent false positives (e.g. a path
 --- that does not exist), allowing another matching candidate to be considered.
 --- Return `true` to accept it; `false` or `nil` lets the next candidate try.

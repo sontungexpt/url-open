@@ -8,7 +8,7 @@ local GEM_URL = "https://rubygems.org/gems/"
 --- @type url-open.Parser
 return {
 	pattern = { "gem ['\"]()([^'\"]+)['\"]" },
-	resolve = function(_, match)
+	resolve = function(_, match, line)
 		local captures = match.captures
 
 		local pos = captures[1]

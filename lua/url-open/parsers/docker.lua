@@ -34,7 +34,7 @@ end
 --- @type url-open.Parser
 return {
 	pattern = PATTERNS,
-	resolve = function(_, match)
+	resolve = function(_, match, line)
 		local captures = match.captures
 
 		local pos, ref = captures[1], captures[2]
