@@ -56,6 +56,7 @@ local BYTE_CARET = 94 -- "^"
 --- @field tick integer|nil changedtick when the row was parsed
 --- @field links url-open.Link[]|nil links from the parsed row sorted by `col_start`
 --- @field link url-open.Link|nil link currently highlighted
+--- @field dirty? boolean active cursor highlight needs reconciliation after an edit
 
 --- Everything tracked for a single buffer.
 ---
@@ -90,7 +91,7 @@ do
         group = api.nvim_create_augroup("url-open-bufwipeout", { clear = true }),
         callback = function(args)
             buffers[args.buf] = nil
-        end
+        end,
     })
 end
 
@@ -298,8 +299,8 @@ end
 
 --- A link waiting to be accepted.
 ---
---- `row`, `first` and `last` copy the link's position so sorting and the
---- overlap sweep never index into the link.
+--- `row`, `col_start` and `col_end` copy the link's position so sorting and
+--- the overlap sweep do not repeatedly index into the link.
 ---
 --- @class url-open.Candidate
 --- @field link url-open.Link
@@ -340,7 +341,6 @@ local function candidate_before(a, b)
     return a.order < b.order
 end
 
-
 --- Settle one cluster of mutually chained overlapping candidates.
 ---
 --- Candidates are already sorted by row and starting column. Keep their original
@@ -352,14 +352,14 @@ end
 ---   3. Earlier discovery order breaks remaining ties.
 ---
 --- A candidate is rejected immediately when it overlaps an already accepted
---- candidate. Otherwise, its parser's `accept_on_conflict` callback decides
+--- candidate. Otherwise, its parser's `verify_on_conflict` callback decides
 --- whether it should be accepted:
 ---   * No callback: accept.
 ---   * Returns true: accept.
 ---   * Returns false or nil: reject without reserving the range.
 ---
 --- The blocking scan uses positional ordering to stop early. Once another
---- candidate starts at or beyond `best.last`, all remaining candidates start
+--- candidate starts at or beyond `best.col_end`, all remaining candidates start
 --- too far to the right to overlap `best`.
 ---
 --- Conflict clusters are expected to be small, so selecting candidates and
@@ -398,7 +398,7 @@ local function settle_cluster(candidates, first_index, last_index, links, link_c
         -- Two ranges overlap when each starts before the other's exclusive end.
         --
         -- Since candidates are sorted by starting column, there is no reason
-        -- to inspect candidates starting at or beyond best.last.
+        -- to inspect candidates starting at or beyond best.col_end.
         local blocked = false
 
         for i = first_index, last_index do
@@ -407,7 +407,7 @@ local function settle_cluster(candidates, first_index, last_index, links, link_c
             if other.col_start >= best.col_end then break end
 
             -- Only accepted candidates can block. An accepted candidate
-            -- overlaps best when its exclusive end extends beyond best.first.
+            -- overlaps best when its exclusive end extends beyond best.col_start.
             if other.accepted and other.col_end > best.col_start then
                 blocked = true
                 break
@@ -460,7 +460,7 @@ end
 ---
 ---   * A candidate outside any cluster is accepted directly.
 ---   * Candidates inside a cluster compete according to `candidate_before`.
----   * `accept_on_conflict` is consulted only when no accepted candidate blocks
+---   * `verify_on_conflict` is consulted only when no accepted candidate blocks
 ---     the candidate being considered.
 ---
 --- The final links are non-overlapping and sorted by row, then by column.
@@ -478,7 +478,6 @@ local function collect_links(bufnr, first_row, last_row, parsers, parser_count)
 
     local lines = api.nvim_buf_get_lines(bufnr, first_row, last_row, false)
     local line_count = #lines
-
     if line_count == 0 then return {}, 0 end
 
     --- @type url-open.Candidate[]
@@ -520,7 +519,6 @@ local function collect_links(bufnr, first_row, last_row, parsers, parser_count)
             row = target_row,
             col_start = first,
             col_end = last,
-
             -- Discovery order provides deterministic tie-breaking because
             -- table.sort does not guarantee stable ordering.
             order = candidate_count,
@@ -530,11 +528,7 @@ local function collect_links(bufnr, first_row, last_row, parsers, parser_count)
     -- Phase 1: collect candidates from every enabled parser.
     for parser_index = 1, parser_count do
         local parser = parsers[parser_index]
-
-        -- Resolve the parser's default priority once per collection pass,
-        -- rather than evaluating a priority function for every produced link.
         local default_priority = parser_priority(parser.priority, bufnr)
-
         local parse = parser.parse
         local patterns = parser.pattern
 
@@ -569,13 +563,10 @@ local function collect_links(bufnr, first_row, last_row, parsers, parser_count)
                     local matches, match_count = find_pattern_matches(line, line_patterns)
                     --- @cast matches url-open.PatternMatch[]
 
-                    -- A resolver transforms a match into a link or rejects it.
-                    -- Without a resolver, the whole match becomes the URL.
                     local resolve = parser.resolve
 
                     for index = 1, match_count do
                         local match = matches[index]
-
                         --- @type url-open.Link|nil
                         local link
 
@@ -618,37 +609,29 @@ local function collect_links(bufnr, first_row, last_row, parsers, parser_count)
 
         -- Extend the current cluster while the next candidate belongs to the
         -- same row and starts before the furthest endpoint in this cluster.
-        --
         -- Updating cluster_end handles chained overlaps where a candidate
         -- overlaps a previous candidate but does not overlap the cluster head.
         while stop < candidate_count do
             local next_candidate = candidates[stop + 1]
-
-            -- A different row or a start at the exclusive boundary begins
-            -- a separate cluster. Merely touching ranges do not overlap.
             if next_candidate.row ~= cluster_row or next_candidate.col_start >= cluster_end then
                 break
             end
 
-            -- Track the furthest endpoint so chained overlaps remain grouped.
             if next_candidate.col_end > cluster_end then
                 cluster_end = next_candidate.col_end
             end
-
             stop = stop + 1
         end
 
         if stop == index then
             -- A singleton cannot conflict with another candidate, so accept it
-            -- directly without invoking accept_on_conflict.
+            -- directly without invoking verify_on_conflict.
             link_count = link_count + 1
             links[link_count] = head.link
         else
-            -- Resolve the entire overlapping cluster according to precedence.
             link_count = settle_cluster(candidates, index, stop, links, link_count, bufnr)
         end
 
-        -- Continue immediately after the current cluster.
         index = stop + 1
     end
 
@@ -678,7 +661,6 @@ local function pick_link(links, col)
 
     for index = 1, count do
         local link = links[index]
-
         if col < link.col_end then
             if link.col_start <= col or not exact_cursor_match then return link end
             return nil
@@ -699,8 +681,8 @@ end
 
 --- Forget the cached row without touching extmarks.
 local function forget_cursor_state()
-    cursor.win, cursor.bufnr, cursor.row, cursor.tick, cursor.links, cursor.link =
-        nil, nil, nil, nil, nil, nil
+    cursor.win, cursor.bufnr, cursor.row, cursor.tick, cursor.links, cursor.link, cursor.dirty =
+        nil, nil, nil, nil, nil, nil, nil
 end
 
 --- Remove the highlight and forget the cached row.
@@ -710,60 +692,47 @@ end
 --- @param bufnr? integer
 local function clear_cursor_state(bufnr)
     if bufnr and cursor.bufnr ~= bufnr then return end
-
     clear_active_link()
     forget_cursor_state()
 end
 
---- Return the links for one row, sorted by `col_start`.
+--- Return the links for one row, reusing the cursor-row cache when valid.
 ---
---- Cursor highlighting and open-under-cursor both need the links for the row
---- the cursor is on, so this is their single entry point. It returns the cached
---- table when that cache still describes this exact buffer row; otherwise it
---- parses the row again and stores the result for later calls.
----
---- The cache is keyed by buffer, row, and `changedtick`. `changedtick` grows on
---- every buffer edit, so edits invalidate the cached links without any explicit
---- clearing. `force` bypasses the cache when the caller must see fresh parser
---- output after events such as a reload or a colorscheme change.
----
---- Conflict callback results are cached together with the parsed links.
----
---- `collect_links` already returns links in row and column order, which is what
---- `pick_link` and extmark rendering expect, so no sorting happens here. The
---- count is returned with the array so callers can avoid a second `#links`.
+--- `changedtick` determines whether parsed links are current. `dirty` has a
+--- separate responsibility: it keeps the active extmark pending until
+--- `render_active_link()` reconciles it. A caller such as `open_url_under_cursor()`
+--- may refresh the parsed links without consuming that pending UI update.
 ---
 --- @param bufnr integer
 --- @param row integer 0-based
 --- @param force? boolean skip the cache
 --- @return url-open.Link[] links
---- @return integer count
 local function row_links(bufnr, row, force)
     local tick = api.nvim_buf_get_changedtick(bufnr)
 
-    -- Reuse the same table when possible. Keeping object identity lets
-    -- refresh_cursor_link() skip a redraw when the picked link is unchanged.
-    if not force and cursor.links
+    if not force
+        and cursor.links
         and cursor.bufnr == bufnr
         and cursor.row == row
         and cursor.tick == tick
     then
-        return cursor.links, #cursor.links
+        return cursor.links
     end
 
     -- A different buffer or row cannot reuse the cursor cache. Reset also drops
-    -- the highlight tied to the old location.
-    if cursor.bufnr ~= bufnr or cursor.row ~= row then clear_cursor_state() end
+    -- the active extmark tied to the old location.
+    if cursor.bufnr ~= bufnr or cursor.row ~= row then
+        clear_cursor_state()
+    end
 
-    -- Parse only this row. Parsers may still place a link on another row by
-    -- returning `row`; collect_links() handles that case.
     local parsers, parser_count = enabled_parsers(bufnr)
-    local links, count = collect_links(bufnr, row, row + 1, parsers, parser_count)
+    local links = collect_links(bufnr, row, row + 1, parsers, parser_count)
 
-    -- Stamp the cache with the buffer state that produced these links.
+    -- Update parsed data only. Do not clear `dirty`: the active extmark may
+    -- still need to be replaced even when another caller triggered this parse.
     cursor.bufnr, cursor.row, cursor.tick, cursor.links = bufnr, row, tick, links
 
-    return links, count
+    return links
 end
 
 --- Refresh only the URL the cursor would open.
@@ -788,29 +757,52 @@ local function render_active_link(force)
 
     local pos = api.nvim_win_get_cursor(win)
     local row, col = pos[1] - 1, pos[2]
+    local same_row = cursor.bufnr == bufnr and cursor.row == row
+    local previous = same_row and cursor.link or nil
+    local can_reuse = not force and same_row and not cursor.dirty
 
-    -- Cursor still inside the highlighted URL: it always wins, nothing changes.
-    -- `row_links` clears the cache when the buffer or row changed.
-    local link_shown = cursor.link
-    if not force and link_shown
-        and cursor.bufnr == bufnr and cursor.row == row and cursor.win == win
-        and link_shown.col_start <= col and col < link_shown.col_end
+    -- The active extmark is buffer-scoped. Switching windows that show the same
+    -- row and link only changes the owning window; it needs no redraw.
+    if can_reuse and previous
+        and previous.col_start <= col
+        and col < previous.col_end
     then
+        cursor.win = win
         return
     end
 
-    local link = pick_link(row_links(bufnr, row, force), col)
+    local links = row_links(bufnr, row, force)
+    local link = pick_link(links, col)
 
-    -- Same target as before (the cache keeps object identity): no redraw.
-    if not force and link == cursor.link and cursor.win == win then return end
+    -- Reuse the extmark when reparsing/selection yields the same link. A dirty
+    -- cursor row is excluded because edits may have adjusted the old extmark.
+    if can_reuse and previous and link
+        and previous.col_start == link.col_start
+        and previous.col_end == link.col_end
+        and previous.url == link.url
+    then
+        cursor.win, cursor.link = win, link
+        return
+    end
 
-    -- `render` adds an extmark without a stable id, so drop the previous one.
-    -- `row_links` may already have cleared it after a buffer/row change.
-    clear_active_link()
+    -- No old or new active link means there is no extmark work to perform.
+    if not link and not previous then
+        cursor.win = nil
+        cursor.dirty = nil
+        return
+    end
+
+    if previous then clear_active_link() end
 
     cursor.win = link and win or nil
     cursor.link = link
-    if link then Renderer.render(bufnr, ACTIVE_LINK_NAMESPACE, link, active.hl_group) end
+
+    if link then
+        Renderer.render(bufnr, ACTIVE_LINK_NAMESPACE, link, active.hl_group)
+    end
+
+    -- Clear the invalidation only after the active extmark has been reconciled.
+    cursor.dirty = nil
 end
 
 -- ============================================================================
@@ -846,7 +838,6 @@ local function visible_row_range(win, line_count)
 
     local first = info.topline - 1
     local last = min(info.botline, line_count)
-
     if first >= last then return nil, nil end
 
     return first, last
@@ -909,7 +900,6 @@ local function flush_dirty_rows(bufnr, expected)
         local win = winnrs[i]
         if api.nvim_win_get_buf(win) == bufnr then
             local first, last = visible_row_range(win, line_count)
-
             if first then
                 --- @cast last integer
                 for index = 1, #expected do
@@ -933,13 +923,11 @@ local function flush_dirty_rows(bufnr, expected)
 
         -- Enabled parsers are resolved once and shared by every clipped range.
         local parsers, parser_count = enabled_parsers(bufnr)
-
-        -- Adjacent or overlapping clipped ranges are rendered in one pass.
         local first, last = ranges[1][1], ranges[1][2]
 
+        -- Adjacent or overlapping clipped ranges are rendered in one pass.
         for index = 2, range_count do
             local range = ranges[index]
-
             if range[1] <= last then
                 if range[2] > last then last = range[2] end
             else
@@ -951,8 +939,11 @@ local function flush_dirty_rows(bufnr, expected)
         render_links_in_range(bufnr, first, last, parsers, parser_count)
     end
 
-    -- An edit may have dropped the highlight; restore it for the current buffer.
-    if api.nvim_get_current_buf() == bufnr then render_active_link(true) end
+    -- Only refresh the active link when its source row was actually affected.
+    -- Unrelated edits advance the cached changedtick and leave the cursor UI alone.
+    if cursor.bufnr == bufnr and cursor.dirty and api.nvim_get_current_buf() == bufnr then
+        render_active_link()
+    end
 end
 
 --- Add rows to the pending render batch.
@@ -970,7 +961,6 @@ local function mark_dirty_rows(bufnr, first_row, last_row)
     if not dirty then
         dirty = {}
         b.dirty = dirty
-
         defer_fn(function()
             flush_dirty_rows(bufnr, dirty)
         end, DEBOUNCE_MS)
@@ -1012,7 +1002,7 @@ local function attach_buffer_tracking(bufnr)
     local token = {}
 
     local ok = api.nvim_buf_attach(bufnr, false, {
-        on_lines = function(_, buf, _, first_row, last_row, new_last_row)
+        on_lines = function(_, buf, changedtick, first_row, last_row, new_last_row)
             local cur = buffers[buf]
             if cur.token ~= token then return true end
 
@@ -1022,19 +1012,41 @@ local function attach_buffer_tracking(bufnr)
                 return true
             end
 
-            if last_row ~= new_last_row then
-                mark_dirty_rows(buf, first_row, huge)
-            else
-                mark_dirty_rows(buf, first_row, max(new_last_row, first_row + 1))
-            end
+            -- `on_lines` reports old and new half-open ranges. Only the new
+            -- replacement rows need reparsing; extmarks below them move with
+            -- inserted/deleted lines automatically.
+            mark_dirty_rows(buf, first_row, max(new_last_row, first_row + 1))
 
-            -- The parsed row validates itself through changedtick; only the drawn
-            -- highlight can be wrong, and only for edits at or above its row.
-            if cursor.bufnr == buf and first_row <= cursor.row then clear_active_link() end
+            if cursor.bufnr == buf and cursor.row ~= nil then
+                local structural_change = last_row ~= new_last_row
+                local cursor_affected = first_row <= cursor.row
+                    and (cursor.row < last_row or structural_change)
+
+                if cursor_affected then
+                    -- The active extmark must be reconciled after the edit.
+                    -- `changedtick` independently invalidates the parsed-link cache.
+                    cursor.dirty = true
+                elseif not cursor.dirty then
+                    -- The cached row's text and row number are unchanged.
+                    -- Advance its tick so an edit elsewhere does not invalidate it.
+                    cursor.tick = changedtick
+                end
+            end
+        end,
+
+        -- A changedtick can advance without text changing. Keep a valid cached
+        -- cursor row in sync without parsing or rendering anything.
+        on_changedtick = function(_, buf, changedtick)
+            if buffers[buf].token ~= token then return end
+            if cursor.bufnr == buf and not cursor.dirty then
+                cursor.tick = changedtick
+            end
         end,
 
         on_reload = function(_, buf)
-            if buffers[buf].token ~= token or not enabled then return end
+            local cur = buffers[buf]
+            if cur.token ~= token then return true end
+            if not enabled then return end
 
             if is_buffer_skipped(buf) then
                 clear_buffer_state(buf)
@@ -1042,7 +1054,13 @@ local function attach_buffer_tracking(bufnr)
             end
 
             mark_dirty_rows(buf, 0, huge)
-            clear_cursor_state(buf)
+
+            -- Reload replaces the whole buffer. Invalidate the parsed cache
+            -- explicitly and keep the active extmark pending for reconciliation.
+            if cursor.bufnr == buf then
+                cursor.tick = nil
+                cursor.dirty = true
+            end
         end,
 
         -- Only one attachment is alive per buffer (`token` gates re-attach), so
@@ -1092,7 +1110,6 @@ local function schedule_window_render(win, change)
 
     -- Previous range is the current one minus the scroll delta.
     local old_first, old_last = first - dtop, last - dbot
-
     if first < old_first then mark_dirty_rows(bufnr, first, min(last, old_first)) end
     if last > old_last then mark_dirty_rows(bufnr, max(first, old_last), last) end
 end
@@ -1140,7 +1157,6 @@ function M.enable_highlighting(bufnr)
         if not api.nvim_buf_is_valid(bufnr) then return end
 
         buffers[bufnr].disabled = nil
-
         if enabled then
             schedule_tabpage_windows(bufnr)
             if api.nvim_get_current_buf() == bufnr then render_active_link(true) end
@@ -1160,7 +1176,6 @@ function M.enable_highlighting(bufnr)
     enabled = true
 
     local group = api.nvim_create_augroup(AUGROUP_NAME, { clear = true })
-
     api.nvim_create_autocmd({
         "BufWinEnter",
         "WinEnter",
@@ -1180,12 +1195,17 @@ function M.enable_highlighting(bufnr)
                 end
             elseif event == "TabEnter" then
                 schedule_tabpage_windows()
-                render_active_link(true)
+                render_active_link()
             elseif event == "CursorMoved" or event == "CursorMovedI" then
                 render_active_link()
-            else -- BufWinEnter, WinEnter
+            elseif event == "BufWinEnter" then
+                -- A newly displayed buffer needs its initial visible range.
                 schedule_window_render(api.nvim_get_current_win())
-                render_active_link(true)
+                render_active_link()
+            else -- WinEnter
+                -- The window's buffer decorations already exist. Only update
+                -- the active cursor selection; do not rescan its whole viewport.
+                render_active_link()
             end
         end,
     })
@@ -1243,7 +1263,9 @@ function M.open_url_under_cursor()
     local url
 
     if api.nvim_buf_is_loaded(bufnr) and not is_buffer_skipped(bufnr) then
-        -- The cursor refresh already cached this row's links.
+        -- Reuse the cursor-row cache when valid; otherwise parse this row now.
+        -- `row_links()` never consumes `cursor.dirty`, so opening a link cannot
+        -- suppress a pending active-extmark refresh in the deferred flush.
         local links = row_links(bufnr, pos[1] - 1)
         local link = pick_link(links, pos[2])
         url = link and link.url
