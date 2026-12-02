@@ -108,7 +108,7 @@ require("url-open").setup({
         path = {
             path = "url-open.parsers.path",
             enabled = true,
-            priority = 3,
+            priority = 2,
         },
 
         -- Neovim / Zsh config folders and any .zshrc
@@ -148,7 +148,7 @@ require("url-open").setup({
                 end
                 return false
             end,
-            priority = 2,
+            priority = 3,
         },
 
         npm = {
@@ -246,23 +246,38 @@ treated as a URL.
 
 ### Local paths
 
-The `path` parser works in any file and hands its matches to `vim.ui.open`, so
-the path opens with your system's default handler.
+The `path` parser works in any file and returns absolute, lexically normalized
+filesystem paths. It hands them to `vim.ui.open`, so the path opens with your
+system's default handler. It also extracts paths from HTML/XML resource
+attributes (`src`, `href`, `poster`, `data`, `action`, `formaction`, `cite`,
+`background`, `longdesc`, `manifest`, `xlink:href`) and from quoted strings
+that contain spaces.
 
 | Text | Opens |
 | --- | --- |
-| `~/path/to/file`, `~\path\to\file` | the path with `~` expanded to the home directory |
-| `~root/notes.txt` | the named user's home directory (`vim.fn.expand`) |
-| `/tmp/file`, `./file`, `../file` | the path as written |
-| `C:\Users\me\file`, `C:/Users/me/file`, `C:file` | the Windows path as written |
-| `\\server\share\file`, `//server/share/file` | the UNC path as written |
-| `$HOME/file`, `${HOME}/file`, `%USERPROFILE%\file` | the path with the environment variable expanded |
-| `dir/sub/file.txt`, `src/init.lua` | the relative path as written |
+| `~/path/to/file`, `~\\path\\to\\file` | the path with `~` expanded to the home directory |
+| `~root/notes.txt` | the named user's home directory (via `uv.os_get_passwd`) |
+| `/tmp/file`, `./file`, `../file` | the normalized absolute path |
+| `dir/sub/file.txt`, `src/init.lua` | the relative path, resolved against the buffer's directory |
+| `C:\\Users\\me\\file`, `C:/Users/me/file`, `C:file` | the Windows path (Windows only) |
+| `\\\\server\\share\\file` | the UNC path (Windows only) |
+| `$HOME/file`, `${HOME}/file`, `%USERPROFILE%\\file` | the path with the environment variable expanded |
+| `<a href="docs/file.md">link</a>` | `docs/file.md` extracted from the HTML attribute |
+| `"~/My Documents/report.pdf"` | the quoted path with spaces resolved |
 
 Quoted paths may contain spaces: `"~/My Documents/report.pdf"` and
-`` `~/My Documents/report.pdf` `` both work. A bare relative path such as
-`foo/bar` is intentionally skipped to avoid matching package references and
-URL fragments; use a file extension or another separator to make it explicit.
+`` `~/My Documents/report.pdf` `` both work.
+
+False positives are guarded: URI schemes, `user@host:` references, MIME types
+(`image/png`), host-like names (`www.example.com`, `example.com`), ISO dates,
+and glob/regex characters are not treated as paths. Extensionless absolute
+paths are only accepted if their root is in the allowlist (`/tmp`, `/etc`,
+`/usr`, …) or the target exists on disk. Quoted relative paths need a file-like
+tail or a trailing directory separator unless the target exists.
+
+A bare relative path such as `foo/bar` is intentionally skipped to avoid
+matching package references and URL fragments; use a file extension or another
+separator to make it explicit.
 
 ### Built-in parsers
 
