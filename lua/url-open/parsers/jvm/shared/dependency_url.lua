@@ -1,0 +1,52 @@
+local str_find = string.find
+
+local MAVEN_URL = "https://central.sonatype.com/artifact/"
+local GOOGLE_MAVEN_URL = "https://maven.google.com/web/index.html#"
+local JITPACK_URL = "https://jitpack.io/#"
+local GRADLE_PLUGIN_SUFFIX = ".gradle.plugin"
+
+local M = {}
+
+--- Whether a group is published in Google Maven.
+---@param group string
+---@return boolean
+local function google_maven_group(group)
+	return str_find(group, "^androidx%.") ~= nil
+		or str_find(group, "^com%.android%.") ~= nil
+		or str_find(group, "^com%.google%.android%.") ~= nil
+		or group == "com.google.firebase"
+		or str_find(group, "^com%.google%.firebase%.") ~= nil
+		or group == "com.google.gms"
+		or str_find(group, "^com%.google%.gms%.") ~= nil
+end
+
+--- Build the repository URL for a Maven artifact.
+---@param group string
+---@param artifact string
+---@return string
+function M.artifact(group, artifact)
+	if google_maven_group(group) then
+		return GOOGLE_MAVEN_URL .. group .. ":" .. artifact
+	end
+
+	if str_find(group, "^com%.gitee%.") then
+		return JITPACK_URL .. group .. "/" .. artifact
+	end
+
+	return MAVEN_URL .. group .. "/" .. artifact
+end
+
+--- Build the repository URL for a Gradle plugin marker artifact.
+---@param plugin_id string
+---@return string
+function M.plugin(plugin_id)
+	local marker = plugin_id .. GRADLE_PLUGIN_SUFFIX
+
+	if google_maven_group(plugin_id) then
+		return GOOGLE_MAVEN_URL .. plugin_id .. ":" .. marker
+	end
+
+	return MAVEN_URL .. plugin_id .. "/" .. marker
+end
+
+return M

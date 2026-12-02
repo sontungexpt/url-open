@@ -47,7 +47,7 @@ local config = {
 			priority = 1,
 		},
 
-		-- Any file: local filesystem paths
+		-- Any file: local filesystem paths.
 		path = {
 			path = "url-open.parsers.path",
 			enabled = true,
@@ -84,11 +84,11 @@ local config = {
 
 				local bufname = api.nvim_buf_get_name(bufnr)
 				for i = 1, #patterns do
-					local pattern = patterns[i]
-					if str_find(bufname, pattern) then
+					if str_find(bufname, patterns[i]) then
 						return true
 					end
 				end
+
 				return false
 			end,
 			priority = 3,
@@ -96,31 +96,31 @@ local config = {
 
 		npm = {
 			path = "url-open.parsers.npm",
-            enabled = "package%.json$",
+			enabled = "package%.json$",
 			priority = 4,
 		},
 
 		brew = {
 			path = "url-open.parsers.brew",
-            enabled = "Brewfile$",
+			enabled = "Brewfile$",
 			priority = 5,
 		},
 
 		cargo = {
 			path = "url-open.parsers.cargo",
-            enabled = "Cargo%.toml$",
+			enabled = "Cargo%.toml$",
 			priority = 6,
 		},
 
 		rubygems = {
 			path = "url-open.parsers.rubygems",
-            enabled = { "Gemfile$", "gems%.rb$" },
+			enabled = { "Gemfile$", "gems%.rb$" },
 			priority = 7,
 		},
 
 		docker = {
 			path = "url-open.parsers.docker",
-            enabled = { "Dockerfile$", "Containerfile$" },
+			enabled = { "Dockerfile$", "Containerfile$" },
 			priority = 8,
 		},
 
@@ -148,20 +148,25 @@ local config = {
 			priority = 12,
 		},
 
-		java = {
-			path = "url-open.parsers.java",
-			enabled = { "pom%.xml$", "build%.gradle$" },
+		-- Java and Kotlin Maven dependencies.
+		maven = {
+			path = "url-open.parsers.jvm.maven",
+			enabled = "pom%.xml$",
 			priority = 13,
 		},
 
-		kotlin = {
-			path = "url-open.parsers.kotlin",
-			enabled = {
-				"build%.gradle%.kts$",
-				"%.gradle%.kts$",
-				"libs?%.versions?%.toml$",
-			},
+		-- Java and Kotlin Gradle dependencies (Groovy and Kotlin DSL).
+		gradle = {
+			path = "url-open.parsers.jvm.gradle",
+			enabled = { "%.gradle$", "%.gradle%.kts$" },
 			priority = 14,
+		},
+
+		-- Gradle version catalogs (libs.versions.toml).
+		gradle_catalog = {
+			path = "url-open.parsers.jvm.gradle-catalog",
+			enabled = "libs?%.versions?%.toml$",
+			priority = 15,
 		},
 
 		nix = {
@@ -213,8 +218,19 @@ M.is_excluded = function(bufnr)
 	if not api.nvim_buf_is_valid(bufnr) then return true end
 
 	local excluded = config.excluded
-	if excluded.buftypes and list_contains(excluded.buftypes, api.nvim_get_option_value("buftype", { buf = bufnr })) then return true end
-	if excluded.filetypes and list_contains(excluded.filetypes, api.nvim_get_option_value("filetype", { buf = bufnr })) then return true end
+
+	if excluded.buftypes
+		and list_contains(excluded.buftypes, api.nvim_get_option_value("buftype", { buf = bufnr }))
+	then
+		return true
+	end
+
+	if excluded.filetypes
+		and list_contains(excluded.filetypes, api.nvim_get_option_value("filetype", { buf = bufnr }))
+	then
+		return true
+	end
+
 	if excluded.buffer and excluded.buffer(bufnr) then return true end
 
 	return false
