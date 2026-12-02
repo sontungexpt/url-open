@@ -23,7 +23,7 @@ local DOUBLE_QUOTE, SINGLE_QUOTE = 34, 39
 local BACKSLASH, COMMENT, EQUALS = 92, 35, 61
 local COMMA, SPACE, TAB = 44, 32, 9
 
----@class url-open.GradleCatalogEntry
+---@class url-open.parser.GradleCatalog.Entry
 ---@field section string
 ---@field depth integer
 ---@field array_depth integer
@@ -258,9 +258,9 @@ end
 --- comments are ignored when tracking structural delimiters.
 ---@param line string
 ---@param init integer
----@param entry url-open.GradleCatalogEntry
+---@param entry url-open.parser.GradleCatalog.Entry
 ---@param row integer
----@param process_field fun(entry: url-open.GradleCatalogEntry, key: string, line: string, value_start: integer, value_end: integer, row: integer)
+---@param process_field fun(entry: url-open.parser.GradleCatalog.Entry, key: string, line: string, value_start: integer, value_end: integer, row: integer)
 ---@return boolean closed
 ---@return boolean invalid
 local function scan_inline_table(line, init, entry, row, process_field)
@@ -391,7 +391,7 @@ local function build_catalog_links(bufnr)
 	local links_by_row = {}
 
 	local section
-	---@type url-open.GradleCatalogEntry|nil
+	---@type url-open.parser.GradleCatalog.Entry|nil
 	local entry
 
 	-- Multiline strings outside an active inline table.
@@ -417,7 +417,7 @@ local function build_catalog_links(bufnr)
 	end
 
 	--- Process a recognized field within an inline table.
-	---@param current url-open.GradleCatalogEntry
+	---@param current url-open.parser.GradleCatalog.Entry
 	---@param key string
 	---@param line string
 	---@param value_start integer
