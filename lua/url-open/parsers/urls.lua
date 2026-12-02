@@ -4,10 +4,10 @@
 --- angle-bracket autolinks, so detection rules stay in one place.
 
 local str_find, str_sub = string.find, string.sub
+local str_byte, str_match, str_lower = string.byte, string.match, string.lower
 
 local shared = require("url-open.parsers.shared.util")
 local trim_punctuation = shared.trim_trailing_punctuation
-local is_openable_url = shared.is_openable_url
 
 -- Parentheses are valid URL characters, including nested parentheses.
 -- Unmatched trailing closing parentheses are handled by trim_punctuation.
@@ -16,6 +16,79 @@ local DEEP_REGEX = vim.regex(DEEP_PATTERN)
 
 local ANGLE_PATTERN = "<[^%s<>]+>"
 local ANGLE_SCHEMES = { "http", "https", "ftp", "mailto", "tel", "data", "ssh", "git" }
+
+-- Precomputed scheme lookup set for O(1) scheme matching (angle autolinks).
+local ANGLE_SCHEME_SET = {}
+for i = 1, #ANGLE_SCHEMES do
+    local s = ANGLE_SCHEMES[i]
+    ANGLE_SCHEME_SET[s] = true
+    ANGLE_SCHEME_SET[s:lower()] = true
+end
+
+--- Host of an authority (`user@host:port`, `[v6]:port`), or nil when empty.
+local function host_of(authority)
+	-- Greedy `.*@` takes the last '@' that still leaves a non-empty host.
+	local host = str_match(authority, "^.*@(.+)$") or authority
+
+	-- Drop a trailing ":port".
+	local digit_end = #host
+	local has_digits = false
+
+	while digit_end > 0 do
+		local byte = str_byte(host, digit_end)
+		if byte < 48 or byte > 57 then break end
+		has_digits = true
+		digit_end = digit_end - 1
+	end
+
+	if has_digits and digit_end > 0 and str_byte(host, digit_end) == 58 then
+		host = str_sub(host, 1, digit_end - 1)
+	end
+
+	-- Unwrap an IPv6 literal.
+	if str_byte(host, 1) == 91 then
+		local close = str_find(host, "]", 2, true)
+		if close then host = str_sub(host, 2, close - 1) end
+	end
+
+	return host ~= "" and host or nil
+end
+
+--- Check whether a value has an openable scheme or host.
+local function is_openable_url(value, schemes)
+	if value == "" then return false end
+
+	local scheme = str_match(value, "^([%a][%w+%.%-]*):")
+
+	-- A scheme decides the result alone; the host is never needed then.
+	if scheme then
+		if schemes == nil then return true end
+
+		-- Fast path: schemes is a table. Use O(1) set lookup when possible,
+		-- otherwise fall back to linear scan for custom scheme lists.
+		if schemes == ANGLE_SCHEMES then
+			return ANGLE_SCHEME_SET[scheme] == true or ANGLE_SCHEME_SET[scheme:lower()] == true
+		end
+
+		local count = #schemes
+		if count == 0 then return true end
+
+		local lower = str_lower(scheme)
+		for index = 1, count do
+			local allowed = schemes[index]
+			if allowed == scheme or allowed == lower or str_lower(allowed) == lower then
+				return true
+			end
+		end
+		return false
+	end
+
+	-- Without a scheme only a protocol-relative "//host" URL is openable.
+	local authority = str_match(value, "^//([^/?#]*)")
+	if not authority then return false end
+
+	return host_of(authority) ~= nil
+end
 
 --- Build a URL match from its zero-based starting column.
 local function build(col_start, raw, schemes)

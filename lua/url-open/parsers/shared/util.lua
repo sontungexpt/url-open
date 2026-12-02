@@ -3,9 +3,7 @@
 --- Parsers import only the helpers they need. This module does not decide URLs,
 --- patterns, exclusions, link ranges, or validation policy.
 
-local type = type
-local str_byte, str_find, str_sub = string.byte, string.find, string.sub
-local str_match, str_lower = string.match, string.lower
+local str_byte, str_sub = string.byte, string.sub
 
 local api = vim.api
 
@@ -114,65 +112,6 @@ function M.trim_trailing_punctuation(value)
 
 	if len == original_len then return value end
 	return str_sub(value, 1, len)
-end
-
---- Host of an authority (`user@host:port`, `[v6]:port`), or nil when empty.
-local function host_of(authority)
-	-- Greedy `.*@` takes the last '@' that still leaves a non-empty host.
-	local host = str_match(authority, "^.*@(.+)$") or authority
-
-	-- Drop a trailing ":port".
-	local digit_end = #host
-	local has_digits = false
-
-	while digit_end > 0 do
-		local byte = str_byte(host, digit_end)
-		if byte < 48 or byte > 57 then break end
-		has_digits = true
-		digit_end = digit_end - 1
-	end
-
-	if has_digits and digit_end > 0 and str_byte(host, digit_end) == 58 then
-		host = str_sub(host, 1, digit_end - 1)
-	end
-
-	-- Unwrap an IPv6 literal.
-	if str_byte(host, 1) == 91 then
-		local close = str_find(host, "]", 2, true)
-		if close then host = str_sub(host, 2, close - 1) end
-	end
-
-	return host ~= "" and host or nil
-end
-
---- Check whether a value has an openable scheme or host.
-function M.is_openable_url(value, schemes)
-	if value == "" then return false end
-
-	local scheme = str_match(value, "^([%a][%w+%.%-]*):")
-
-	-- A scheme decides the result alone; the host is never needed then.
-	if scheme then
-		local count = type(schemes) == "table" and #schemes or 0
-		if count == 0 then return true end
-
-		-- Lowercase the scheme once. An exact or already-lowercase entry matches
-		-- without allocating; only mixed-case entries are lowercased.
-		local lower = str_lower(scheme)
-		for index = 1, count do
-			local allowed = schemes[index]
-			if allowed == scheme or allowed == lower or str_lower(allowed) == lower then
-				return true
-			end
-		end
-		return false
-	end
-
-	-- Without a scheme only a protocol-relative "//host" URL is openable.
-	local authority = str_match(value, "^//([^/?#]*)")
-	if not authority then return false end
-
-	return host_of(authority) ~= nil
 end
 
 return M
