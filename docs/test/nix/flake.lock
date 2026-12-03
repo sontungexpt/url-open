@@ -1,0 +1,9 @@
+{
+  "nodes": {
+    "nixpkgs": {
+      "locked": { "owner": "NixOS", "repo": "nixpkgs", "type": "github" },
+      "original": { "owner": "NixOS", "repo": "nixpkgs", "type": "github" }
+    }
+  },
+  "root": "nixpkgs"
+}

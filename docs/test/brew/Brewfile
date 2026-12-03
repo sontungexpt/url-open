@@ -1,0 +1,4 @@
+tap "homebrew/core"
+brew "git"
+brew "ripgrep"
+cask "firefox"

@@ -1,0 +1,8 @@
+~/projects/url-open/README.md
+/tmp/url-open.log
+./lua/url-open/init.lua
+../docs/supported-formats.txt
+src/module/file.lua
+"~/My Documents/report.pdf"
+$HOME/projects/url-open
+%USERPROFILE%\\Documents\\notes.txt

@@ -1,0 +1,13 @@
+{
+  "name": "fixture-project",
+  "dependencies": {
+    "react": "^18.0.0",
+    "@scope/package": "^1.2.3"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0"
+  },
+  "overrides": {
+    "nested-package": "1.0.0"
+  }
+}

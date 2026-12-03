@@ -1,0 +1,9 @@
+[versions]
+guava = "33.2.1-jre"
+
+[libraries]
+guava = { module = "com.google.guava:guava", version.ref = "guava" }
+direct = { module = "org.apache.commons:commons-lang3", version = "3.15.0" }
+
+[plugins]
+android = { id = "com.android.application", version = "8.5.0" }

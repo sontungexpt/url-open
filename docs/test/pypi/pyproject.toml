@@ -1,0 +1,9 @@
+[project]
+name = "fixture-project"
+dependencies = [
+  "requests>=2.0",
+  "packaging",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]

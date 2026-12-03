@@ -8,11 +8,13 @@
 ---   * Indented declarations inside group/source blocks.
 ---
 --- Gem names allow ASCII letters, digits, periods, hyphens and underscores.
+--- At least one ASCII letter is required.
 --- Dynamic names, interpolated strings, and multiline declarations are skipped.
 
-local str_find = string.find
-
 local GEM_URL = "https://rubygems.org/gems/"
+
+-- At least one ASCII letter, surrounded by allowed gem-name characters.
+local GEM_NAME_PATTERN = "([A-Za-z0-9._%-]*[A-Za-z][A-Za-z0-9._%-]*)"
 
 -- Captures:
 --   1. Opening quote
@@ -20,38 +22,32 @@ local GEM_URL = "https://rubygems.org/gems/"
 --   3. Gem name
 --
 -- `%1` requires the closing quote to match the opening quote.
-local GEM_PATTERN = "^[ \t]*gem[ \t]+([\"'])()([A-Za-z0-9._%-]+)%1"
+local GEM_PATTERN = "^[ \t]*gem[ \t]+([\"'])()" .. GEM_NAME_PATTERN .. "%1"
 
 -- Parenthesized form: gem("rails")
 local PAREN_GEM_PATTERN =
-	"^[ \t]*gem[ \t]*%([ \t]*([\"'])()([A-Za-z0-9._%-]+)%1"
+    "^[ \t]*gem[ \t]*%([ \t]*([\"'])()" .. GEM_NAME_PATTERN .. "%1"
 
 ---@type url-open.Parser
 return {
-	pattern = {
-		GEM_PATTERN,
-		PAREN_GEM_PATTERN,
-	},
+    pattern = {
+        GEM_PATTERN,
+        PAREN_GEM_PATTERN,
+    },
 
-	resolve = function(_, match)
-		local pos = match.captures[2]
-		local name = match.captures[3]
+    resolve = function(_, match)
+        local pos = match.captures[2]
+        local name = match.captures[3]
 
-		if type(pos) ~= "number" or type(name) ~= "string" then
-			return nil
-		end
+        --- @cast pos integer
+        --- @cast name string
 
-		-- RubyGems requires at least one letter in a valid gem name.
-		if not str_find(name, "[A-Za-z]") then
-			return nil
-		end
+        local col_start = pos - 1
 
-		local col_start = pos - 1
-
-		return {
-			col_start = col_start,
-			col_end = col_start + #name,
-			url = GEM_URL .. name,
-		}
-	end,
+        return {
+            col_start = col_start,
+            col_end = col_start + #name,
+            url = GEM_URL .. name,
+        }
+    end,
 }
