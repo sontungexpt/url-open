@@ -299,6 +299,7 @@ local function is_quoted_path_byte(byte)
 	return is_component(byte)
 		or SEP[byte] == true
 		or byte == BYTE.SPACE
+		or byte == BYTE.TILDE
 		or byte == BYTE.OPEN_ROUND
 		or byte == BYTE.CLOSE_ROUND
 		or byte == BYTE.SINGLE_QUOTE
@@ -1283,7 +1284,7 @@ local function scan_quoted(scan, line)
 						if kind then add_path(scan, first - 1, value, kind, normalized) end
 
 						-- Mask the complete outer quoted region to avoid scanning
-						-- its contents again as an ordinary token.
+						-- its contents again as ordinary tokens.
 						parts = parts or {}
 
 						part_count = part_count + 1

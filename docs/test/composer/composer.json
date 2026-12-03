@@ -1,4 +1,5 @@
 {
+  "description": "fixture metadata",
   "require": {
     "laravel/framework": "^11.0",
     "guzzlehttp/guzzle": "^7.0"

@@ -7,6 +7,12 @@
   "devDependencies": {
     "typescript": "^5.0.0"
   },
+  "peerDependencies": {
+    "react-dom": "^18.0.0"
+  },
+  "optionalDependencies": {
+    "fsevents": "^2.3.0"
+  },
   "overrides": {
     "nested-package": "1.0.0"
   }

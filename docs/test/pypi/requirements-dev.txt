@@ -1,5 +1,7 @@
 requests==2.31.0
 httpx>=0.27
 pytest
+requests~=2.31
+urllib3!=2.0.0
 # These should not be detected as packages:
 python_version >= "3.11"

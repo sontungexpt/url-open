@@ -3,5 +3,7 @@
     <PackageReference Include="Newtonsoft.Json" Version="13.0.1" />
     <PackageReference Update="Serilog" />
     <PackageVersion Include="FluentAssertions" Version="6.12.0" />
+    <!-- XML comments are ignored by the NuGet parser. -->
+    <!-- <PackageReference Include="Commented.Package" /> -->
   </ItemGroup>
 </Project>
