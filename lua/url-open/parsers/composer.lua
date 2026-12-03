@@ -15,26 +15,31 @@ local str_byte, str_find, str_sub = string.byte, string.find, string.sub
 
 local shared = require("url-open.parsers.shared.util")
 local buffer_scan = shared.create_buffer_scan()
+
 local is_ascii_lower_alnum = shared.is_ascii_lower_alnum
 local is_ascii_space = shared.is_ascii_space
+local contains_line_break = shared.contains_line_break
 local skip_space = shared.skip_space
 
-local PACKAGIST_URL = "https://packagist.org/packages/"
+local BYTE = shared.BYTE
 
 -- ============================================================================
 -- Constants
 -- ============================================================================
 
-local BYTE = shared.BYTE
+local PACKAGIST_URL = "https://packagist.org/packages/"
 
 local REQUIRE = "require"
 local REQUIRE_DEV = "require-dev"
+
+local CR, LF = BYTE.CR, str_byte("\n")
 
 -- Captures:
 --   1. 1-based byte offset of the package name
 --   2. Complete vendor/package name
 local ENTRY_PATTERN =
 	'^[ \t]*"()([a-z0-9][a-z0-9._%-]*/[a-z0-9][a-z0-9._%-]*)"[ \t]*:'
+
 
 -- ============================================================================
 -- Package validation
@@ -69,7 +74,10 @@ local function is_valid_component(value, first, last, allow_double_hyphen)
 		if is_ascii_lower_alnum(byte) then
 			index = index + 1
 
-		elseif byte == BYTE.DOT or byte == BYTE.UNDERSCORE or byte == BYTE.HYPHEN then
+		elseif byte == BYTE.DOT
+			or byte == BYTE.UNDERSCORE
+			or byte == BYTE.HYPHEN
+		then
 			if allow_double_hyphen
 				and byte == BYTE.HYPHEN
 				and str_byte(value, index + 1) == BYTE.HYPHEN
@@ -95,6 +103,10 @@ end
 ---@param name string
 ---@return boolean
 local function is_valid_package(name)
+	if contains_line_break(name) then
+		return false
+	end
+
 	local slash = str_find(name, "/", 1, true)
 
 	if not slash or str_find(name, "/", slash + 1, true) then
@@ -127,20 +139,21 @@ local function is_dependency_key(line, open, close)
 end
 
 ---@class url-open.parser.Composer.ScanState
----@field depth integer current JSON object nesting depth
+---@field depth integer current JSON container nesting depth
 ---@field pending boolean waiting for a dependency object value
 ---@field section_depth integer|nil active dependency object depth
----@field first_row integer|nil first row inside the active section
 
 --- Scan one JSON line, updating the shared lexical state.
 ---
---- The scanner ignores braces inside JSON strings and only recognizes
---- root-level `require` and `require-dev` object properties.
+--- The scanner:
+---   * Ignores braces and brackets inside JSON strings.
+---   * Tracks both objects and arrays.
+---   * Only recognizes root-level `require` and `require-dev` properties.
+---   * Excludes nested objects and arrays from dependency-section ranges.
+---
 ---@param line string
----@param row integer zero-based row
 ---@param state url-open.parser.Composer.ScanState
----@param ranges integer[] output interval array
-local function scan_json_line(line, row, state, ranges)
+local function scan_json_line(line, state)
 	local index, len = 1, #line
 
 	while index <= len do
@@ -153,21 +166,24 @@ local function scan_json_line(line, row, state, ranges)
 			elseif byte == BYTE.OPEN_BRACE and state.depth == 1 then
 				state.depth = state.depth + 1
 				state.section_depth = state.depth
-				state.first_row = row + 1
 				state.pending = false
 				index = index + 1
 
 			else
 				-- The property value is not an object.
+				-- Process the current byte normally.
 				state.pending = false
 			end
 
 		elseif byte == BYTE.DOUBLE_QUOTE then
-			local close = shared.find_quote_end(line, index, BYTE.BACKSLASH)
+			local close = shared.find_quote_end(
+				line,
+				index,
+				BYTE.BACKSLASH
+			)
 
 			if not close then
-				-- Invalid or multiline JSON string; do not interpret
-				-- the remainder of this line as structural JSON.
+				-- Invalid or multiline JSON string.
 				return
 			end
 
@@ -181,20 +197,19 @@ local function scan_json_line(line, row, state, ranges)
 
 			index = close + 1
 
-		elseif byte == BYTE.OPEN_BRACE then
+		elseif byte == BYTE.OPEN_BRACE or byte == BYTE.OPEN_SQUARE then
 			state.depth = state.depth + 1
 			index = index + 1
 
 		elseif byte == BYTE.CLOSE_BRACE then
 			if state.section_depth == state.depth then
-				-- Include the closing row; it cannot match an entry.
-				ranges[#ranges + 1] = state.first_row
-				ranges[#ranges + 1] = row + 1
-
 				state.section_depth = nil
-				state.first_row = nil
 			end
 
+			state.depth = state.depth - 1
+			index = index + 1
+
+		elseif byte == BYTE.CLOSE_SQUARE then
 			state.depth = state.depth - 1
 			index = index + 1
 
@@ -215,6 +230,7 @@ end
 ---
 --- Rows nested inside dependency values are excluded.
 --- The opening section row itself is excluded.
+---
 ---@param bufnr integer
 ---@return integer[] ranges
 local function build_dependency_ranges(bufnr)
@@ -230,37 +246,29 @@ local function build_dependency_ranges(bufnr)
 	local range_start
 
 	for row = 0, #lines - 1 do
-		-- Record membership before processing the current row, matching
-		-- the section semantics of the original parser.
+		-- Determine membership before scanning the current row.
+		-- This excludes the row containing the section's opening brace
+		-- while including the row containing its closing brace.
 		local eligible = state.section_depth ~= nil
 			and state.depth == state.section_depth
 
 		if eligible then
-			if not range_start then
+			if range_start == nil then
 				range_start = row
 			end
-		elseif range_start then
+		elseif range_start ~= nil then
 			ranges[#ranges + 1] = range_start
 			ranges[#ranges + 1] = row
+
 			range_start = nil
 		end
 
-		scan_json_line(lines[row + 1], row, state, ranges)
+		scan_json_line(lines[row + 1], state)
 	end
 
-	if range_start then
+	if range_start ~= nil then
 		ranges[#ranges + 1] = range_start
 		ranges[#ranges + 1] = #lines
-	end
-
-	-- Handle a dependency section still open at the end of the buffer.
-	if state.section_depth and state.first_row then
-		local last = ranges[#ranges]
-
-		if last == nil or last < #lines then
-			ranges[#ranges + 1] = state.first_row
-			ranges[#ranges + 1] = #lines
-		end
 	end
 
 	return ranges
@@ -285,11 +293,24 @@ return {
 		-- Most JSON lines are not package entries.
 		local _, _, col, name = str_find(line, ENTRY_PATTERN)
 
-		if not col or not is_valid_package(name) then
+		if not col or not name then
 			return nil
 		end
 
-		-- Only direct entries in root require/require-dev sections are linked.
+		-- Validate the package before constructing an external URL.
+		if not is_valid_package(name) then
+			return nil
+		end
+
+		-- Defense in depth: never emit a URL containing line breaks.
+		local url = PACKAGIST_URL .. name
+
+		if contains_line_break(url) then
+			return nil
+		end
+
+		-- Only direct entries in root require/require-dev sections
+		-- are recognized.
 		local ranges = dependency_ranges(bufnr)
 
 		if not shared.row_in_ranges(ranges, row) then
@@ -302,7 +323,7 @@ return {
 			{
 				col_start = start,
 				col_end = start + #name,
-				url = PACKAGIST_URL .. name,
+				url = url,
 			},
 		}
 	end,

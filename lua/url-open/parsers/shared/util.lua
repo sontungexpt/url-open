@@ -2,6 +2,9 @@
 ---
 --- Parsers import only the helpers they need. This module does not decide URLs,
 --- patterns, exclusions, link ranges, or validation policy.
+---
+--- Security-related primitives are intentionally generic. Parsers must apply
+--- them at the appropriate input boundary before emitting parsed results.
 
 local str_byte, str_sub = string.byte, string.sub
 local floor = math.floor
@@ -14,53 +17,56 @@ local M = {}
 -- ============================================================================
 
 local BYTE = {
-    BANG = 33,
-    DOUBLE_QUOTE = 34,
-    SINGLE_QUOTE = 39,
-    COMMA = 44,
-    HYPHEN = 45,
-    DOT = 46,
-    DIGIT_0 = 48,
-    DIGIT_9 = 57,
-    COLON = 58,
-    SEMICOLON = 59,
-    LT = 60,
-    GT = 62,
-    QUESTION = 63,
-    UPPER_A = 65,
-    UPPER_Z = 90,
-    UNDERSCORE = 95,
-    LOWER_A = 97,
-    LOWER_Z = 122,
-    TAB = 9,
-    CR = 13,
-    SPACE = 32,
-    OPEN_ROUND = 40,
-    CLOSE_ROUND = 41,
-    OPEN_SQUARE = 91,
-    CLOSE_SQUARE = 93,
-    OPEN_CURLY = 123,
-    CLOSE_CURLY = 125,
-    OPEN_BRACE = 123,
-    CLOSE_BRACE = 125,
-    BACKSLASH = 92,
-    HASH = 35,
-    DOLLAR = 36,
-    PERCENT = 37,
-    PLUS = 43,
-    SLASH = 47,
-    EQUAL = 61,
-    EQUALS = 61,
-    AT = 64,
-    LBRACKET = 91,
-    RBRACKET = 93,
-    AMPERSAND = 38,
-    PIPE = 124,
-    TILDE = 126,
-    COMMENT = 35,
-    CARET = 94,
-    UTF8_START = 128,
+	TAB = 9,
+	LF = 10,
+	CR = 13,
+	SPACE = 32,
+
+	BANG = 33,
+	DOUBLE_QUOTE = 34,
+	HASH = 35,
+	DOLLAR = 36,
+	PERCENT = 37,
+	AMPERSAND = 38,
+	SINGLE_QUOTE = 39,
+	OPEN_ROUND = 40,
+	CLOSE_ROUND = 41,
+	PLUS = 43,
+	COMMA = 44,
+	HYPHEN = 45,
+	DOT = 46,
+	SLASH = 47,
+	DIGIT_0 = 48,
+	DIGIT_9 = 57,
+	COLON = 58,
+	SEMICOLON = 59,
+	LT = 60,
+	EQUAL = 61,
+	EQUALS = 61,
+	GT = 62,
+	QUESTION = 63,
+	AT = 64,
+	UPPER_A = 65,
+	UPPER_Z = 90,
+	OPEN_SQUARE = 91,
+	LBRACKET = 91,
+	CLOSE_SQUARE = 93,
+	RBRACKET = 93,
+	CARET = 94,
+	UNDERSCORE = 95,
+	LOWER_A = 97,
+	LOWER_Z = 122,
+	OPEN_CURLY = 123,
+	OPEN_BRACE = 123,
+	PIPE = 124,
+	CLOSE_CURLY = 125,
+	CLOSE_BRACE = 125,
+	TILDE = 126,
+	BACKSLASH = 92,
+
+	UTF8_START = 128,
 }
+
 M.BYTE = BYTE
 
 ---@type table<integer, true>
@@ -95,7 +101,8 @@ local BRACKET_INDEX = {
 ---@param byte integer|nil
 ---@return boolean
 function M.is_ascii_space(byte)
-	return byte == BYTE.SPACE or (byte ~= nil and byte >= BYTE.TAB and byte <= BYTE.CR)
+	return byte == BYTE.SPACE
+		or (byte ~= nil and byte >= BYTE.TAB and byte <= BYTE.CR)
 end
 
 --- Whether a byte is horizontal ASCII whitespace.
@@ -103,6 +110,35 @@ end
 ---@return boolean
 function M.is_horizontal_space(byte)
 	return byte == BYTE.SPACE or byte == BYTE.TAB
+end
+
+--- Whether a byte is an ASCII line-break character.
+---
+--- Both CR and LF are rejected because either can introduce a new line
+--- in line-oriented formats and protocols.
+---@param byte integer|nil
+---@return boolean
+function M.is_ascii_line_break(byte)
+	return byte == BYTE.CR or byte == BYTE.LF
+end
+
+--- Whether a string contains a raw ASCII CR or LF character.
+---
+--- This detects literal line-break bytes only. It does not decode percent
+--- escapes, backslash escapes, or other encoded representations.
+---
+--- Apply this to untrusted extracted values before passing them to
+--- line-oriented consumers or constructing output from those values.
+---@param value string
+---@return boolean
+function M.contains_line_break(value)
+	for index = 1, #value do
+		if M.is_ascii_line_break(str_byte(value, index)) then
+			return true
+		end
+	end
+
+	return false
 end
 
 --- Whether a byte is an ASCII digit.
@@ -270,7 +306,10 @@ do
 			end
 
 			local value = build(bufnr)
-			scans[bufnr] = { tick = tick, value = value }
+			scans[bufnr] = {
+				tick = tick,
+				value = value,
+			}
 
 			return value
 		end
