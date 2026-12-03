@@ -11,9 +11,7 @@ local skip_space = shared.skip_space
 
 local NPM_URL = "https://www.npmjs.com/package/"
 
-local DOUBLE_QUOTE, BACKSLASH = 34, 92
-local OPEN_BRACE, CLOSE_BRACE = 123, 125
-local COLON = 58
+local BYTE = shared.BYTE
 
 local DEPENDENCY_SECTIONS = {
 	dependencies = true,
@@ -79,10 +77,10 @@ local function build_dependency_links(bufnr)
 			-- A dependency section can start after its root-level key and
 			-- colon, including when the opening brace is on the next line.
 			if pending_section then
-				if is_ascii_space(byte) or byte == COLON then
+				if is_ascii_space(byte) or byte == BYTE.COLON then
 					pos = pos + 1
 
-				elseif byte == OPEN_BRACE then
+				elseif byte == BYTE.OPEN_BRACE then
 					depth = depth + 1
 					section = pending_section
 					section_depth = depth
@@ -93,14 +91,14 @@ local function build_dependency_links(bufnr)
 					pending_section = nil
 				end
 
-			elseif byte == DOUBLE_QUOTE then
-				local close, next_pos = shared.find_quote_end(line, pos, BACKSLASH)
+			elseif byte == BYTE.DOUBLE_QUOTE then
+				local close, next_pos = shared.find_quote_end(line, pos, BYTE.BACKSLASH)
 				if not close then break end
 
 				-- Only JSON strings followed by a colon are property keys.
 				local colon_pos = skip_space(line, next_pos)
 
-				if str_byte(line, colon_pos) == COLON then
+			if str_byte(line, colon_pos) == BYTE.COLON then
 					local name = str_sub(line, pos + 1, close - 1)
 
 					if depth == 1 then
@@ -110,7 +108,7 @@ local function build_dependency_links(bufnr)
 
 							-- Set immediately when possible. Otherwise the
 							-- opening brace may follow on the next line.
-							if str_byte(line, value_pos) == OPEN_BRACE then
+							if str_byte(line, value_pos) == BYTE.OPEN_BRACE then
 								pending_section = name
 							elseif value_pos > len then
 								pending_section = name
@@ -130,11 +128,11 @@ local function build_dependency_links(bufnr)
 
 				pos = next_pos
 
-			elseif byte == OPEN_BRACE then
+			elseif byte == BYTE.OPEN_BRACE then
 				depth = depth + 1
 				pos = pos + 1
 
-			elseif byte == CLOSE_BRACE then
+			elseif byte == BYTE.CLOSE_BRACE then
 				-- Leaving the dependency object ends its context.
 				if section and depth == section_depth then
 					section = nil

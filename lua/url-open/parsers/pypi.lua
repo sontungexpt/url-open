@@ -15,8 +15,7 @@ local QUOTED_PATTERN = "[\"']()([%w][%w%-_%.]*)[~<>=!;%[@%s\"]"
 local SECTION_PATTERN = "^%s*%[([^%]]+)%]"
 local ARRAY_PATTERN = "dependencies%s*=%s*%["
 
-local DOUBLE_QUOTE, SINGLE_QUOTE = 34, 39
-local LBRACKET, RBRACKET = 91, 93
+local BYTE = shared.BYTE
 
 local SKIP = {
 	python = true,
@@ -82,18 +81,18 @@ local function dependency_state(bufnr)
 				while byte_index <= len do
 					local byte = str_byte(line, byte_index)
 
-					if byte == DOUBLE_QUOTE or byte == SINGLE_QUOTE then
+					if byte == BYTE.DOUBLE_QUOTE or byte == BYTE.SINGLE_QUOTE then
 						local _, next_pos = shared.find_quote_end(line, byte_index)
 
 						if not next_pos then break end
 
 						byte_index = next_pos
 
-					elseif byte == LBRACKET then
+					elseif byte == BYTE.LBRACKET then
 						depth = depth + 1
 						byte_index = byte_index + 1
 
-					elseif byte == RBRACKET then
+					elseif byte == BYTE.RBRACKET then
 						depth = depth - 1
 
 						if depth <= 0 then

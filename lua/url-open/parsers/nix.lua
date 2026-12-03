@@ -29,12 +29,7 @@ local SOURCEHUT_HOST = "git.sr.ht"
 
 local NIXPKGS_URL = "https://search.nixos.org/packages?channel=unstable&show="
 
-local AMPERSAND, COMMA = 38, 44
-local DOT, HYPHEN = 46, 45
-local COLON, DOUBLE_QUOTE, BACKSLASH = 58, 34, 92
-local OPEN_SQUARE = 91
-local OPEN_BRACE, CLOSE_BRACE = 123, 125
-local TILDE = 126
+local BYTE = shared.BYTE
 
 local MAX_OWNER_LEN = 39
 local MAX_REPO_LEN = 100
@@ -90,9 +85,9 @@ local function is_valid_github_owner(owner)
 	for index = 1, len do
 		local byte = str_byte(owner, index)
 
-		if byte == HYPHEN then
+		if byte == BYTE.HYPHEN then
 			if str_byte(owner, index - 1) == HYPHEN
-				or str_byte(owner, index + 1) == HYPHEN
+				or str_byte(owner, index + 1) == BYTE.HYPHEN
 			then
 				return false
 			end
@@ -147,9 +142,9 @@ local function is_valid_host(host)
 	local label_start = 1
 
 	for index = 1, len + 1 do
-		local byte = index <= len and str_byte(host, index) or DOT
+		local byte = index <= len and str_byte(host, index) or BYTE.DOT
 
-		if byte == DOT then
+		if byte == BYTE.DOT then
 			local label_len = index - label_start
 
 			if label_len == 0 or label_len > MAX_HOST_LABEL_LEN
@@ -160,7 +155,7 @@ local function is_valid_host(host)
 			end
 
 			label_start = index + 1
-		elseif not is_ascii_alnum(byte) and byte ~= HYPHEN then
+		elseif not is_ascii_alnum(byte) and byte ~= BYTE.HYPHEN then
 			return false
 		end
 	end
@@ -242,7 +237,7 @@ local function reference_host(line, match, default)
 
 	local next_byte = str_byte(tail, finish + 1)
 
-	if next_byte and next_byte ~= AMPERSAND then
+	if next_byte and next_byte ~= BYTE.AMPERSAND then
 		return nil
 	end
 
@@ -387,8 +382,8 @@ local function build_lock_links(bufnr)
 
 		local byte = str_byte(text, index)
 
-		if byte == DOUBLE_QUOTE then
-			local close = shared.find_quote_end(text, index, BACKSLASH)
+		if byte == BYTE.DOUBLE_QUOTE then
+			local close = shared.find_quote_end(text, index, BYTE.BACKSLASH)
 
 			if not close then
 				break
@@ -400,7 +395,7 @@ local function build_lock_links(bufnr)
 			local frame = stack[depth]
 
 			if frame then
-				if str_byte(text, after) == COLON then
+				if str_byte(text, after) == BYTE.COLON then
 					frame.key = json_key_kind(
 						text,
 						index + 1,
@@ -434,7 +429,7 @@ local function build_lock_links(bufnr)
 
 			index = close + 1
 
-		elseif byte == OPEN_BRACE then
+		elseif byte == BYTE.OPEN_BRACE then
 			local parent = stack[depth]
 			local key = parent and parent.key
 
@@ -462,7 +457,7 @@ local function build_lock_links(bufnr)
 			depth = child_depth
 			index = index + 1
 
-		elseif byte == CLOSE_BRACE then
+		elseif byte == BYTE.CLOSE_BRACE then
 			local frame = stack[depth]
 
 			if frame and frame.collect then
@@ -473,7 +468,7 @@ local function build_lock_links(bufnr)
 			depth = depth - 1
 			index = index + 1
 
-		elseif byte == OPEN_SQUARE then
+		elseif byte == BYTE.OPEN_SQUARE then
 			-- Arrays are not lock-node metadata objects.
 			local frame = stack[depth]
 
@@ -486,7 +481,7 @@ local function build_lock_links(bufnr)
 		else
 			-- Colons and commas preserve the pending key; primitive values
 			-- consume it. Whitespace is ignored.
-			if byte ~= COLON and byte ~= COMMA and not is_ascii_space(byte) then
+			if byte ~= BYTE.COLON and byte ~= BYTE.COMMA and not is_ascii_space(byte) then
 				local frame = stack[depth]
 
 				if frame then
@@ -592,7 +587,7 @@ return {
 
 			local owner, repo = split_reference(ref)
 
-			if not host or not owner or str_byte(owner, 1) ~= TILDE then
+			if not host or not owner or str_byte(owner, 1) ~= BYTE.TILDE then
 				return nil
 			end
 

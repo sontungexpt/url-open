@@ -139,16 +139,12 @@ local skip_space_backwards = shared.skip_space_backwards
 local WINDOWS_PATHS = uv.os_uname().sysname == "Windows_NT"
 local NORMALIZE_OPTS = { expand_env = false }
 
-local BANG, DOUBLE_QUOTE, HASH, DOLLAR, PERCENT, SINGLE_QUOTE = 33, 34, 35, 36, 37, 39
-local OPEN_ROUND, PLUS, COMMA, HYPHEN, DOT, SLASH = 40, 43, 44, 45, 46, 47
-local COLON, SEMICOLON, EQUALS, GT, QUESTION, AT = 58, 59, 61, 62, 63, 64
-local OPEN_SQUARE, BACKSLASH, UNDERSCORE = 91, 92, 95
-local OPEN_CURLY, PIPE, TILDE, UTF8_START = 123, 124, 126, 128
+local BYTE = shared.BYTE
 
 ---@type table<integer, boolean>
 local SEP = {
-	[SLASH] = true,
-	[BACKSLASH] = WINDOWS_PATHS,
+	[BYTE.SLASH] = true,
+	[BYTE.BACKSLASH] = WINDOWS_PATHS,
 }
 
 local SEP_PATTERN = WINDOWS_PATHS and "[/\\\\]" or "/"
@@ -183,13 +179,13 @@ local QUOTED_BODY = "^[%w._+@\128-\255 ()/%-" .. (WINDOWS_PATHS and "\\\\" or "'
 
 ---@type table<integer, true>
 local BOUNDARY = {
-	[EQUALS] = true,
-	[OPEN_ROUND] = true,
-	[OPEN_SQUARE] = true,
-	[OPEN_CURLY] = true,
-	[COMMA] = true,
-	[SEMICOLON] = true,
-	[PIPE] = true,
+	[BYTE.EQUALS] = true,
+	[BYTE.OPEN_ROUND] = true,
+	[BYTE.OPEN_SQUARE] = true,
+	[BYTE.OPEN_CURLY] = true,
+	[BYTE.COMMA] = true,
+	[BYTE.SEMICOLON] = true,
+	[BYTE.PIPE] = true,
 }
 
 ---@type table<string, true>
@@ -273,11 +269,11 @@ local PATH_ATTRIBUTES = {
 
 ---@type table<integer, true>
 local IS_COMPONENT = {
-	[DOT] = true,
-	[UNDERSCORE] = true,
-	[HYPHEN] = true,
-	[PLUS] = true,
-	[AT] = true,
+	[BYTE.DOT] = true,
+	[BYTE.UNDERSCORE] = true,
+	[BYTE.HYPHEN] = true,
+	[BYTE.PLUS] = true,
+	[BYTE.AT] = true,
 }
 
 -- ============================================================================
@@ -287,11 +283,11 @@ local IS_COMPONENT = {
 --- ASCII letter or UTF-8 byte.
 ---@param byte integer|nil
 ---@return boolean
-local function is_alpha(byte) return is_ascii_alpha(byte) or (byte ~= nil and byte >= UTF8_START) end
+local function is_alpha(byte) return is_ascii_alpha(byte) or (byte ~= nil and byte >= BYTE.UTF8_START) end
 
 ---@param byte integer|nil
 ---@return boolean
-local function is_alnum(byte) return is_ascii_alnum(byte) or (byte ~= nil and byte >= UTF8_START) end
+local function is_alnum(byte) return is_ascii_alnum(byte) or (byte ~= nil and byte >= BYTE.UTF8_START) end
 
 ---@param byte integer|nil
 ---@return boolean
@@ -340,7 +336,7 @@ local function is_parent_chain(value)
 	local index, len = 1, #value
 
 	while index <= len do
-		if str_byte(value, index) ~= DOT or str_byte(value, index + 1) ~= DOT then return false end
+		if str_byte(value, index) ~= BYTE.DOT or str_byte(value, index + 1) ~= BYTE.DOT then return false end
 
 		index = index + 2
 
@@ -411,11 +407,11 @@ local function is_non_path_reference(raw, first, last, separator)
 	local colon
 
 	for index = first, last do
-		if str_byte(raw, index) == COLON then
+		if str_byte(raw, index) == BYTE.COLON then
 			colon = colon or index
 
 			-- The generic URL parser owns scheme-based URLs.
-			if str_byte(raw, index + 1) == SLASH and str_byte(raw, index + 2) == SLASH then return true end
+			if str_byte(raw, index + 1) == BYTE.SLASH and str_byte(raw, index + 2) == BYTE.SLASH then return true end
 
 			-- Match SCP-style user@host.tld: without allocating.
 			local pos, end_pos = index - 1, index - 1
@@ -424,7 +420,7 @@ local function is_non_path_reference(raw, first, last, separator)
 				pos = pos - 1
 			end
 
-			if pos < end_pos and str_byte(raw, pos) == DOT then
+			if pos < end_pos and str_byte(raw, pos) == BYTE.DOT then
 				pos = pos - 1
 				end_pos = pos
 
@@ -432,7 +428,7 @@ local function is_non_path_reference(raw, first, last, separator)
 					pos = pos - 1
 				end
 
-				if pos < end_pos and str_byte(raw, pos) == AT then
+				if pos < end_pos and str_byte(raw, pos) == BYTE.AT then
 					pos = pos - 1
 					end_pos = pos
 
@@ -481,7 +477,7 @@ local function find_quote_end(line, open)
 		else
 			local pos = close - 1
 
-			while str_byte(line, pos) == BACKSLASH do
+			while str_byte(line, pos) == BYTE.BACKSLASH do
 				pos = pos - 1
 			end
 
@@ -506,7 +502,7 @@ local function classify(value)
 	local b1, b2, b3 = str_byte(value, 1, 3)
 	local kind, prefix_len
 
-	if b1 == TILDE then
+	if b1 == BYTE.TILDE then
 		if SEP[b2] then
 			kind, prefix_len = "tilde", 2
 		else
@@ -516,13 +512,13 @@ local function classify(value)
 
 			kind, prefix_len = "tilde_user", finish + 1
 		end
-	elseif b1 == SLASH then
+	elseif b1 == BYTE.SLASH then
 		-- Reject ambiguous double-slash roots, including protocol-relative URLs.
-		if b2 == SLASH then return nil end
+		if b2 == BYTE.SLASH then return nil end
 
 		kind, prefix_len = "absolute", 1
-	elseif WINDOWS_PATHS and b1 == BACKSLASH then
-		if b2 == BACKSLASH then
+	elseif WINDOWS_PATHS and b1 == BYTE.BACKSLASH then
+		if b2 == BYTE.BACKSLASH then
 			if not str_find(value, UNC_PATTERN) then return nil end
 
 			kind, prefix_len = "unc", 2
@@ -531,9 +527,9 @@ local function classify(value)
 		end
 	elseif WINDOWS_PATHS and str_find(value, DRIVE_PATTERN) then
 		kind, prefix_len = "drive", 3
-	elseif b1 == DOT and ((b2 == DOT and SEP[b3]) or SEP[b2]) then
-		kind, prefix_len = "relative", b2 == DOT and 3 or 2
-	elseif b1 == DOLLAR then
+	elseif b1 == BYTE.DOT and ((b2 == BYTE.DOT and SEP[b3]) or SEP[b2]) then
+		kind, prefix_len = "relative", b2 == BYTE.DOT and 3 or 2
+	elseif b1 == BYTE.DOLLAR then
 		local _, finish = str_find(value, "^%${[%a_][%w_]*}")
 
 		if not finish then
@@ -543,7 +539,7 @@ local function classify(value)
 		if not finish or not SEP[str_byte(value, finish + 1)] then return nil end
 
 		kind, prefix_len = "env", finish + 1
-	elseif b1 == PERCENT then
+	elseif b1 == BYTE.PERCENT then
 		if not WINDOWS_PATHS then return nil end
 
 		local _, finish = str_find(value, "^%%[%a_][%w_()]*%%")
@@ -622,7 +618,7 @@ local function classify_attribute(value)
 
 	if head and is_noise_head(value, head) then return nil end
 
-	if first == TILDE or first == DOLLAR or first == PERCENT then return nil end
+	if first == BYTE.TILDE or first == BYTE.DOLLAR or first == BYTE.PERCENT then return nil end
 
 	-- Resource attributes have stronger path context than ordinary prose.
 	return "relative"
@@ -709,10 +705,10 @@ local function candidate_start(raw, index)
 
 	local previous, start = str_byte(raw, index - 1), index
 
-	if SEP[byte] and previous == DOT then
+	if SEP[byte] and previous == BYTE.DOT then
 		start = index - 1
 
-		if str_byte(raw, start - 1) == DOT then start = start - 1 end
+		if str_byte(raw, start - 1) == BYTE.DOT then start = start - 1 end
 
 		if SEP[str_byte(raw, start - 1)] then return nil end
 	elseif previous and not BOUNDARY[previous] then
@@ -731,20 +727,20 @@ end
 local function may_start_path(raw, start)
 	local first, second, third = str_byte(raw, start, start + 2)
 
-	if first == TILDE or first == SLASH or first == DOLLAR then return true end
+	if first == BYTE.TILDE or first == BYTE.SLASH or first == BYTE.DOLLAR then return true end
 
 	if
 		WINDOWS_PATHS
-		and (first == BACKSLASH or first == PERCENT or (is_alpha(first) and second == COLON and SEP[third]))
+		and (first == BYTE.BACKSLASH or first == BYTE.PERCENT or (is_alpha(first) and second == BYTE.COLON and SEP[third]))
 	then
 		return true
 	end
 
-	if first == DOT and (SEP[second] or (second == DOT and SEP[third])) then return true end
+	if first == BYTE.DOT and (SEP[second] or (second == BYTE.DOT and SEP[third])) then return true end
 
 	-- PLAIN_HEAD is anchored to the beginning of its subject. Scan bytes
 	-- directly because `start` may be inside the token.
-	if not (is_alnum(first) or first == DOT or first == UNDERSCORE or first == AT) then return false end
+	if not (is_alnum(first) or first == BYTE.DOT or first == BYTE.UNDERSCORE or first == BYTE.AT) then return false end
 
 	local finish = start + 1
 
@@ -875,10 +871,10 @@ end
 local function is_absolute_path(path)
 	local first, second = str_byte(path, 1, 2)
 
-	if first == SLASH then return true end
+	if first == BYTE.SLASH then return true end
 
 	return WINDOWS_PATHS
-			and ((first == BACKSLASH and second == BACKSLASH) or str_find(path, DRIVE_PATTERN) ~= nil)
+			and ((first == BYTE.BACKSLASH and second == BYTE.BACKSLASH) or str_find(path, DRIVE_PATTERN) ~= nil)
 		or false
 end
 
@@ -990,7 +986,7 @@ end
 local function scan_tag(line, open)
 	local len = #line
 	local first = str_byte(line, open + 1)
-	local collect = first ~= SLASH and first ~= BANG and first ~= QUESTION
+	local collect = first ~= BYTE.SLASH and first ~= BYTE.BANG and first ~= BYTE.QUESTION
 	local attributes
 	local pos = open + 1
 
@@ -999,11 +995,11 @@ local function scan_tag(line, open)
 	while pos <= len do
 		local byte = str_byte(line, pos)
 
-		if byte == GT then return pos, false, attributes end
+		if byte == BYTE.GT then return pos, false, attributes end
 
 		if is_ascii_space(byte) then break end
 
-		if byte == SLASH then
+		if byte == BYTE.SLASH then
 			local close = str_find(line, ">", pos + 1, true)
 			return close, false, attributes
 		end
@@ -1021,9 +1017,9 @@ local function scan_tag(line, open)
 
 		if not byte then return nil, false end
 
-		if byte == GT then return pos, false, attributes end
+		if byte == BYTE.GT then return pos, false, attributes end
 
-		if byte == SLASH then
+		if byte == BYTE.SLASH then
 			local close = str_find(line, ">", pos + 1, true)
 			return close, false, attributes
 		end
@@ -1033,7 +1029,7 @@ local function scan_tag(line, open)
 		while pos <= len do
 			byte = str_byte(line, pos)
 
-			if is_ascii_space(byte) or byte == EQUALS or byte == SLASH or byte == GT then break end
+			if is_ascii_space(byte) or byte == BYTE.EQUALS or byte == BYTE.SLASH or byte == BYTE.GT then break end
 
 			pos = pos + 1
 		end
@@ -1047,13 +1043,13 @@ local function scan_tag(line, open)
 
 			local value_first, value_last
 
-			if str_byte(line, pos) == EQUALS then
+			if str_byte(line, pos) == BYTE.EQUALS then
 				pos = skip_space(line, pos + 1)
 
 				local quote = str_byte(line, pos)
 
-				if quote == DOUBLE_QUOTE or quote == SINGLE_QUOTE then
-					local close_quote = str_find(line, quote == DOUBLE_QUOTE and '"' or "'", pos + 1, true)
+				if quote == BYTE.DOUBLE_QUOTE or quote == BYTE.SINGLE_QUOTE then
+					local close_quote = str_find(line, quote == BYTE.DOUBLE_QUOTE and '"' or "'", pos + 1, true)
 
 					if not close_quote then return nil, true end
 
@@ -1065,7 +1061,7 @@ local function scan_tag(line, open)
 					while pos <= len do
 						byte = str_byte(line, pos)
 
-						if is_ascii_space(byte) or byte == GT then break end
+						if is_ascii_space(byte) or byte == BYTE.GT then break end
 
 						pos = pos + 1
 					end
@@ -1176,7 +1172,7 @@ local function scan_attributes(scan, line, attributes)
 		for position = first, last do
 			local byte = str_byte(line, position)
 
-			if byte == HASH or byte == QUESTION then
+			if byte == BYTE.HASH or byte == BYTE.QUESTION then
 				last = position - 1
 				break
 			end

@@ -42,7 +42,8 @@ local GITHUB_URL = "https://github.com/"
 local MAX_OWNER_LEN = 39
 local MAX_REPO_LEN = 100
 
-local HYPHEN = 45
+local shared = require("url-open.parsers.shared.util")
+local BYTE = shared.BYTE
 local GIT_SUFFIX = ".git"
 local WIKI_SUFFIX = ".wiki"
 
@@ -83,7 +84,7 @@ local function is_valid_owner(owner)
 		return false
 	end
 
-	if str_byte(owner, 1) == HYPHEN or str_byte(owner, len) == HYPHEN then
+	if str_byte(owner, 1) == BYTE.HYPHEN or str_byte(owner, len) == BYTE.HYPHEN then
 		return false
 	end
 

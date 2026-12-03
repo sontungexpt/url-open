@@ -25,7 +25,7 @@ local GO_URL = "https://pkg.go.dev/"
 -- Constants
 -- ============================================================================
 
-local SLASH, DOT = 47, 46
+local BYTE = shared.BYTE
 
 local OPEN_PATTERN = "^%s*require%s*%(%s*$"
 local CLOSE_PATTERN = "^%s*%)"
@@ -62,16 +62,16 @@ local function is_valid_module_path(path)
 	local component_start = 1
 
 	for index = 1, len + 1 do
-		local byte = index <= len and str_byte(path, index) or SLASH
+		local byte = index <= len and str_byte(path, index) or BYTE.SLASH
 
-		if byte == SLASH then
+		if byte == BYTE.SLASH then
 			local first = str_byte(path, component_start)
 			local last = str_byte(path, index - 1)
 			local component_len = index - component_start
 
 			if component_len == 0
-				or first == DOT
-				or last == DOT
+				or first == BYTE.DOT
+				or last == BYTE.DOT
 			then
 				return false
 			end

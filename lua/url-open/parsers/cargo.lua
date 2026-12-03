@@ -39,12 +39,7 @@ local CRATE_URL = "https://crates.io/crates/"
 local MAX_CRATE_NAME_LEN = 64
 
 -- TOML syntax bytes.
-local DOUBLE_QUOTE, SINGLE_QUOTE = 34, 39
-local HASH, HYPHEN = 35, 45
-local DOT, EQUAL = 46, 61
-local BACKSLASH = 92
-local OPEN_BRACKET, CLOSE_BRACKET = 91, 93
-local UNDERSCORE = 95
+local BYTE = shared.BYTE
 
 ---@type table<string, true>
 local DEPENDENCY_SECTIONS = {
@@ -62,8 +57,8 @@ local DEPENDENCY_SECTIONS = {
 ---@return boolean
 local function is_bare_key_byte(byte)
 	return is_ascii_alnum(byte)
-		or byte == HYPHEN
-		or byte == UNDERSCORE
+		or byte == BYTE.HYPHEN
+		or byte == BYTE.UNDERSCORE
 end
 
 --- Find the end of a TOML quoted key.
@@ -74,7 +69,7 @@ end
 ---@return integer|nil close
 ---@return integer|nil next_pos
 local function find_toml_quote_end(text, open)
-	local escape = str_byte(text, open) == DOUBLE_QUOTE and BACKSLASH or nil
+	local escape = str_byte(text, open) == BYTE.DOUBLE_QUOTE and BYTE.BACKSLASH or nil
 
 	return find_quote_end(text, open, escape)
 end
@@ -93,7 +88,7 @@ end
 local function parse_key_component(text, pos)
 	local quote = str_byte(text, pos)
 
-	if quote == DOUBLE_QUOTE or quote == SINGLE_QUOTE then
+	if quote == BYTE.DOUBLE_QUOTE or quote == BYTE.SINGLE_QUOTE then
 		local close, next_pos = find_toml_quote_end(text, pos)
 
 		if not close then
@@ -147,9 +142,9 @@ local function parse_key_path(text, assignment)
 
 		local byte = str_byte(text, pos)
 
-		if byte == DOT then
+		if byte == BYTE.DOT then
 			pos = skip_space(text, pos + 1)
-		elseif assignment and byte == EQUAL then
+		elseif assignment and byte == BYTE.EQUAL then
 			return keys, starts
 		elseif not assignment and pos > len then
 			return keys, starts
@@ -187,7 +182,7 @@ local function parse_table_header(line)
 	while index <= len do
 		local byte = str_byte(line, index)
 
-		if byte == DOUBLE_QUOTE or byte == SINGLE_QUOTE then
+		if byte == BYTE.DOUBLE_QUOTE or byte == BYTE.SINGLE_QUOTE then
 			local close, next_pos = find_toml_quote_end(line, index)
 
 			if not close then
@@ -223,7 +218,7 @@ local function parse_table_header(line)
 
 	local trailing = str_byte(line, index)
 
-	if trailing ~= nil and trailing ~= HASH then
+	if trailing ~= nil and trailing ~= BYTE.HASH then
 		return nil
 	end
 
@@ -347,7 +342,7 @@ local function parse_dependency_key(line)
 	pos = skip_space(line, next_pos)
 
 	-- Consume any additional dotted key components.
-	while str_byte(line, pos) == DOT do
+	while str_byte(line, pos) == BYTE.DOT do
 		pos = skip_space(line, pos + 1)
 
 		local component, _, after = parse_key_component(line, pos)
@@ -360,7 +355,7 @@ local function parse_dependency_key(line)
 	end
 
 	-- The complete dotted key must be followed by an assignment.
-	if str_byte(line, pos) ~= EQUAL then
+	if str_byte(line, pos) ~= BYTE.EQUAL then
 		return nil
 	end
 

@@ -37,7 +37,7 @@ local ACTIVE_LINK_NAMESPACE = api.nvim_create_namespace("url-open-cursor")
 
 local DEBOUNCE_MS = 100
 local DEFAULT_PRIORITY = 999
-local BYTE_CARET = 94 -- "^"
+local BYTE_CARET = require("url-open.parsers.shared.util").BYTE.CARET
 
 -- ============================================================================
 -- State

@@ -21,11 +21,7 @@ local SHORT_COORD_PATTERN =
 local MODULE_PATTERN = "^([%w][%w%.%-_]*):([%w][%w%.%-_]*)$"
 local IDENTIFIER_PATTERN = "^[%w][%w%.%-_]*$"
 
-local OPEN_CURLY, CLOSE_CURLY = 123, 125
-local OPEN_SQUARE, CLOSE_SQUARE = 91, 93
-local DOUBLE_QUOTE, SINGLE_QUOTE = 34, 39
-local BACKSLASH, COMMENT, EQUALS = 92, 35, 61
-local COMMA = 44
+local BYTE = shared.BYTE
 local TRIPLE_QUOTE_LEN = 3
 
 ---@class url-open.parser.GradleCatalog.Entry
@@ -53,7 +49,7 @@ local function find_multiline_quote_end(line, quote, pos)
 	while pos <= len do
 		local byte = str_byte(line, pos)
 
-		if quote == DOUBLE_QUOTE and byte == BACKSLASH then
+		if quote == BYTE.DOUBLE_QUOTE and byte == BYTE.BACKSLASH then
 			pos = pos + 2
 
 		elseif byte == quote then
@@ -92,7 +88,7 @@ local function find_string_end(line, open)
 		and str_byte(line, open + 2) == quote
 
 	if not multiline then
-		local escape = quote == DOUBLE_QUOTE and BACKSLASH or nil
+		local escape = quote == BYTE.DOUBLE_QUOTE and BYTE.BACKSLASH or nil
 		local close, next_pos = shared.find_quote_end(line, open, escape)
 		return close, next_pos, false
 	end
@@ -129,10 +125,10 @@ local function find_open_multiline_string(line, init)
 	while pos <= len do
 		local byte = str_byte(line, pos)
 
-		if byte == COMMENT then
+		if byte == BYTE.COMMENT then
 			break
 
-		elseif byte == DOUBLE_QUOTE or byte == SINGLE_QUOTE then
+		elseif byte == BYTE.DOUBLE_QUOTE or byte == BYTE.SINGLE_QUOTE then
 			local _, next_pos, multiline = find_string_end(line, pos)
 
 			if not next_pos then
@@ -157,7 +153,7 @@ local function assignment_value_start(line)
 	local pos = skip_horizontal_space(line, 1)
 	local byte = str_byte(line, pos)
 
-	if byte == DOUBLE_QUOTE or byte == SINGLE_QUOTE then
+	if byte == BYTE.DOUBLE_QUOTE or byte == BYTE.SINGLE_QUOTE then
 		local _, next_pos, multiline = find_string_end(line, pos)
 		if not next_pos or multiline then return nil end
 
@@ -173,7 +169,7 @@ local function assignment_value_start(line)
 	end
 
 	pos = skip_horizontal_space(line, pos)
-	if str_byte(line, pos) ~= EQUALS then return nil end
+	if str_byte(line, pos) ~= BYTE.EQUALS then return nil end
 
 	return skip_horizontal_space(line, pos + 1)
 end
@@ -191,7 +187,7 @@ end
 local function read_key(line, pos)
 	local byte = str_byte(line, pos)
 
-	if byte == DOUBLE_QUOTE or byte == SINGLE_QUOTE then
+	if byte == BYTE.DOUBLE_QUOTE or byte == BYTE.SINGLE_QUOTE then
 		local value_end, next_pos, multiline = find_string_end(line, pos)
 
 		if not next_pos then
@@ -247,17 +243,17 @@ local function scan_inline_table(line, init, entry, row, process_field)
 	while pos <= len do
 		local byte = str_byte(line, pos)
 
-		if is_horizontal_space(byte) or byte == COMMA then
+		if is_horizontal_space(byte) or byte == BYTE.COMMA then
 			pos = pos + 1
 
-		elseif byte == COMMENT then
+		elseif byte == BYTE.COMMENT then
 			break
 
-		elseif byte == OPEN_CURLY then
+		elseif byte == BYTE.OPEN_CURLY then
 			depth = depth + 1
 			pos = pos + 1
 
-		elseif byte == CLOSE_CURLY then
+		elseif byte == BYTE.CLOSE_CURLY then
 			depth = depth - 1
 			pos = pos + 1
 
@@ -267,18 +263,18 @@ local function scan_inline_table(line, init, entry, row, process_field)
 				return true, false
 			end
 
-		elseif byte == OPEN_SQUARE then
+		elseif byte == BYTE.OPEN_SQUARE then
 			array_depth = array_depth + 1
 			pos = pos + 1
 
-		elseif byte == CLOSE_SQUARE then
+		elseif byte == BYTE.CLOSE_SQUARE then
 			if array_depth > 0 then
 				array_depth = array_depth - 1
 			end
 
 			pos = pos + 1
 
-		elseif is_ascii_identifier_byte(byte) or byte == DOUBLE_QUOTE or byte == SINGLE_QUOTE then
+		elseif is_ascii_identifier_byte(byte) or byte == BYTE.DOUBLE_QUOTE or byte == BYTE.SINGLE_QUOTE then
 			local key_start, key_end, next_pos, multiline = read_key(line, pos)
 
 			if not next_pos then
@@ -295,12 +291,12 @@ local function scan_inline_table(line, init, entry, row, process_field)
 			if key_start then
 				local value_pos = skip_horizontal_space(line, next_pos)
 
-				if str_byte(line, value_pos) == EQUALS then
+				if str_byte(line, value_pos) == BYTE.EQUALS then
 					value_pos = skip_horizontal_space(line, value_pos + 1)
 
 					local value_quote = str_byte(line, value_pos)
 
-					if value_quote == DOUBLE_QUOTE or value_quote == SINGLE_QUOTE then
+					if value_quote == BYTE.DOUBLE_QUOTE or value_quote == BYTE.SINGLE_QUOTE then
 						local value_end, value_next, value_multiline =
 							find_string_end(line, value_pos)
 
@@ -527,7 +523,7 @@ local function build_catalog_links(bufnr)
 					end
 
 					-- Inline table notation.
-					if str_byte(line, rhs) == OPEN_CURLY then
+					if str_byte(line, rhs) == BYTE.OPEN_CURLY then
 						local current = {
 							section = section,
 							depth = 1,

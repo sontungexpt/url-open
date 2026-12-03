@@ -25,9 +25,7 @@ local PACKAGIST_URL = "https://packagist.org/packages/"
 -- Constants
 -- ============================================================================
 
-local DOUBLE_QUOTE, BACKSLASH = 34, 92
-local HYPHEN, DOT, UNDERSCORE = 45, 46, 95
-local OPEN_BRACE, CLOSE_BRACE, COLON = 123, 125, 58
+local BYTE = shared.BYTE
 
 local REQUIRE = "require"
 local REQUIRE_DEV = "require-dev"
@@ -71,10 +69,10 @@ local function is_valid_component(value, first, last, allow_double_hyphen)
 		if is_ascii_lower_alnum(byte) then
 			index = index + 1
 
-		elseif byte == DOT or byte == UNDERSCORE or byte == HYPHEN then
+		elseif byte == BYTE.DOT or byte == BYTE.UNDERSCORE or byte == BYTE.HYPHEN then
 			if allow_double_hyphen
-				and byte == HYPHEN
-				and str_byte(value, index + 1) == HYPHEN
+				and byte == BYTE.HYPHEN
+				and str_byte(value, index + 1) == BYTE.HYPHEN
 			then
 				index = index + 2
 			else
@@ -149,10 +147,10 @@ local function scan_json_line(line, row, state, ranges)
 		local byte = str_byte(line, index)
 
 		if state.pending then
-			if is_ascii_space(byte) or byte == COLON then
+			if is_ascii_space(byte) or byte == BYTE.COLON then
 				index = index + 1
 
-			elseif byte == OPEN_BRACE and state.depth == 1 then
+			elseif byte == BYTE.OPEN_BRACE and state.depth == 1 then
 				state.depth = state.depth + 1
 				state.section_depth = state.depth
 				state.first_row = row + 1
@@ -164,8 +162,8 @@ local function scan_json_line(line, row, state, ranges)
 				state.pending = false
 			end
 
-		elseif byte == DOUBLE_QUOTE then
-			local close = shared.find_quote_end(line, index, BACKSLASH)
+		elseif byte == BYTE.DOUBLE_QUOTE then
+			local close = shared.find_quote_end(line, index, BYTE.BACKSLASH)
 
 			if not close then
 				-- Invalid or multiline JSON string; do not interpret
@@ -176,18 +174,18 @@ local function scan_json_line(line, row, state, ranges)
 			if state.depth == 1 then
 				local after = skip_space(line, close + 1)
 
-				if str_byte(line, after) == COLON then
+				if str_byte(line, after) == BYTE.COLON then
 					state.pending = is_dependency_key(line, index, close)
 				end
 			end
 
 			index = close + 1
 
-		elseif byte == OPEN_BRACE then
+		elseif byte == BYTE.OPEN_BRACE then
 			state.depth = state.depth + 1
 			index = index + 1
 
-		elseif byte == CLOSE_BRACE then
+		elseif byte == BYTE.CLOSE_BRACE then
 			if state.section_depth == state.depth then
 				-- Include the closing row; it cannot match an entry.
 				ranges[#ranges + 1] = state.first_row

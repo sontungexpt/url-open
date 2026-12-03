@@ -6,11 +6,10 @@
 local str_find, str_sub = string.find, string.sub
 local str_byte, str_match, str_lower = string.byte, string.match, string.lower
 
-local trim_trailing_punctuation = require("url-open.parsers.shared.util").trim_trailing_punctuation
+local shared = require("url-open.parsers.shared.util")
+local trim_trailing_punctuation = shared.trim_trailing_punctuation
 
-local DIGIT_0, DIGIT_9 = 48, 57
-local COLON = 58
-local OPEN_SQUARE = 91
+local BYTE = shared.BYTE
 
 -- Parentheses are valid URL characters, including nested parentheses.
 -- Unmatched trailing closing parentheses are handled by trim_trailing_punctuation.
@@ -43,18 +42,18 @@ local function host_of(authority)
 
     while digit_end > 0 do
         local byte = str_byte(host, digit_end)
-        if byte < DIGIT_0 or byte > DIGIT_9 then break end
+		if byte < BYTE.DIGIT_0 or byte > BYTE.DIGIT_9 then break end
 
         has_digits = true
         digit_end = digit_end - 1
     end
 
-    if has_digits and digit_end > 0 and str_byte(host, digit_end) == COLON then
+	if has_digits and digit_end > 0 and str_byte(host, digit_end) == BYTE.COLON then
         host = str_sub(host, 1, digit_end - 1)
     end
 
     -- Unwrap an IPv6 literal.
-    if str_byte(host, 1) == OPEN_SQUARE then
+    if str_byte(host, 1) == BYTE.OPEN_SQUARE then
         local close = str_find(host, "]", 2, true)
         if close then
             host = str_sub(host, 2, close - 1)

@@ -13,49 +13,78 @@ local M = {}
 -- Constants
 -- ============================================================================
 
-local BANG = 33
-local DOUBLE_QUOTE = 34
-local SINGLE_QUOTE = 39
-local COMMA = 44
-local HYPHEN = 45
-local DOT = 46
-local DIGIT_0, DIGIT_9 = 48, 57
-local COLON = 58
-local SEMICOLON = 59
-local LT = 60
-local GT = 62
-local QUESTION = 63
-local UPPER_A, UPPER_Z = 65, 90
-local UNDERSCORE = 95
-local LOWER_A, LOWER_Z = 97, 122
-local TAB, CR, SPACE = 9, 13, 32
-
-local OPEN_ROUND, CLOSE_ROUND = 40, 41
-local OPEN_SQUARE, CLOSE_SQUARE = 91, 93
-local OPEN_CURLY, CLOSE_CURLY = 123, 125
+local BYTE = {
+    BANG = 33,
+    DOUBLE_QUOTE = 34,
+    SINGLE_QUOTE = 39,
+    COMMA = 44,
+    HYPHEN = 45,
+    DOT = 46,
+    DIGIT_0 = 48,
+    DIGIT_9 = 57,
+    COLON = 58,
+    SEMICOLON = 59,
+    LT = 60,
+    GT = 62,
+    QUESTION = 63,
+    UPPER_A = 65,
+    UPPER_Z = 90,
+    UNDERSCORE = 95,
+    LOWER_A = 97,
+    LOWER_Z = 122,
+    TAB = 9,
+    CR = 13,
+    SPACE = 32,
+    OPEN_ROUND = 40,
+    CLOSE_ROUND = 41,
+    OPEN_SQUARE = 91,
+    CLOSE_SQUARE = 93,
+    OPEN_CURLY = 123,
+    CLOSE_CURLY = 125,
+    OPEN_BRACE = 123,
+    CLOSE_BRACE = 125,
+    BACKSLASH = 92,
+    HASH = 35,
+    DOLLAR = 36,
+    PERCENT = 37,
+    PLUS = 43,
+    SLASH = 47,
+    EQUAL = 61,
+    EQUALS = 61,
+    AT = 64,
+    LBRACKET = 91,
+    RBRACKET = 93,
+    AMPERSAND = 38,
+    PIPE = 124,
+    TILDE = 126,
+    COMMENT = 35,
+    CARET = 94,
+    UTF8_START = 128,
+}
+M.BYTE = BYTE
 
 ---@type table<integer, true>
 local TRAILING_PUNCTUATION = {
-	[BANG] = true,
-	[DOUBLE_QUOTE] = true,
-	[SINGLE_QUOTE] = true,
-	[COMMA] = true,
-	[DOT] = true,
-	[COLON] = true,
-	[SEMICOLON] = true,
-	[LT] = true,
-	[GT] = true,
-	[QUESTION] = true,
-	[CLOSE_ROUND] = true,
-	[CLOSE_SQUARE] = true,
-	[CLOSE_CURLY] = true,
+	[BYTE.BANG] = true,
+	[BYTE.DOUBLE_QUOTE] = true,
+	[BYTE.SINGLE_QUOTE] = true,
+	[BYTE.COMMA] = true,
+	[BYTE.DOT] = true,
+	[BYTE.COLON] = true,
+	[BYTE.SEMICOLON] = true,
+	[BYTE.LT] = true,
+	[BYTE.GT] = true,
+	[BYTE.QUESTION] = true,
+	[BYTE.CLOSE_ROUND] = true,
+	[BYTE.CLOSE_SQUARE] = true,
+	[BYTE.CLOSE_CURLY] = true,
 }
 
 ---@type table<integer, integer>
 local BRACKET_INDEX = {
-	[CLOSE_ROUND] = 1,
-	[CLOSE_SQUARE] = 2,
-	[CLOSE_CURLY] = 3,
+	[BYTE.CLOSE_ROUND] = 1,
+	[BYTE.CLOSE_SQUARE] = 2,
+	[BYTE.CLOSE_CURLY] = 3,
 }
 
 -- ============================================================================
@@ -66,35 +95,35 @@ local BRACKET_INDEX = {
 ---@param byte integer|nil
 ---@return boolean
 function M.is_ascii_space(byte)
-	return byte == SPACE or (byte ~= nil and byte >= TAB and byte <= CR)
+	return byte == BYTE.SPACE or (byte ~= nil and byte >= BYTE.TAB and byte <= BYTE.CR)
 end
 
 --- Whether a byte is horizontal ASCII whitespace.
 ---@param byte integer|nil
 ---@return boolean
 function M.is_horizontal_space(byte)
-	return byte == SPACE or byte == TAB
+	return byte == BYTE.SPACE or byte == BYTE.TAB
 end
 
 --- Whether a byte is an ASCII digit.
 ---@param byte integer|nil
 ---@return boolean
 function M.is_ascii_digit(byte)
-	return byte ~= nil and byte >= DIGIT_0 and byte <= DIGIT_9
+	return byte ~= nil and byte >= BYTE.DIGIT_0 and byte <= BYTE.DIGIT_9
 end
 
 --- Whether a byte is a lowercase ASCII letter.
 ---@param byte integer|nil
 ---@return boolean
 function M.is_ascii_lower(byte)
-	return byte ~= nil and byte >= LOWER_A and byte <= LOWER_Z
+	return byte ~= nil and byte >= BYTE.LOWER_A and byte <= BYTE.LOWER_Z
 end
 
 --- Whether a byte is an uppercase ASCII letter.
 ---@param byte integer|nil
 ---@return boolean
 function M.is_ascii_upper(byte)
-	return byte ~= nil and byte >= UPPER_A and byte <= UPPER_Z
+	return byte ~= nil and byte >= BYTE.UPPER_A and byte <= BYTE.UPPER_Z
 end
 
 --- Whether a byte is an ASCII letter.
@@ -124,9 +153,9 @@ end
 ---@return boolean
 function M.is_ascii_identifier_byte(byte)
 	return M.is_ascii_alnum(byte)
-		or byte == HYPHEN
-		or byte == DOT
-		or byte == UNDERSCORE
+		or byte == BYTE.HYPHEN
+		or byte == BYTE.DOT
+		or byte == BYTE.UNDERSCORE
 end
 
 -- ============================================================================
@@ -300,17 +329,17 @@ local function get_bracket_balances(value, len)
 	for index = 1, len do
 		local byte = str_byte(value, index)
 
-		if byte == OPEN_ROUND then
+		if byte == BYTE.OPEN_ROUND then
 			round = round - 1
-		elseif byte == CLOSE_ROUND then
+		elseif byte == BYTE.CLOSE_ROUND then
 			round = round + 1
-		elseif byte == OPEN_SQUARE then
+		elseif byte == BYTE.OPEN_SQUARE then
 			square = square - 1
-		elseif byte == CLOSE_SQUARE then
+		elseif byte == BYTE.CLOSE_SQUARE then
 			square = square + 1
-		elseif byte == OPEN_CURLY then
+		elseif byte == BYTE.OPEN_CURLY then
 			curly = curly - 1
-		elseif byte == CLOSE_CURLY then
+		elseif byte == BYTE.CLOSE_CURLY then
 			curly = curly + 1
 		end
 	end

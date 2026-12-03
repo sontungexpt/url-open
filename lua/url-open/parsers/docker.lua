@@ -30,7 +30,7 @@ local MAX_NAME_LEN = 255
 local MAX_TAG_LEN = 128
 local MIN_DIGEST_HEX_LEN = 32
 
-local PLUS, HYPHEN, DOT, UNDERSCORE = 43, 45, 46, 95
+local BYTE = shared.BYTE
 
 -- Dockerfile instructions are case-insensitive.
 -- Captures:
@@ -70,17 +70,17 @@ local function is_valid_component(value)
 		if is_ascii_lower_alnum(byte) then
 			index = index + 1
 
-		elseif byte == DOT then
+		elseif byte == BYTE.DOT then
 			index = index + 1
 
 			if not is_ascii_lower_alnum(str_byte(value, index)) then
 				return false
 			end
 
-		elseif byte == UNDERSCORE then
+		elseif byte == BYTE.UNDERSCORE then
 			index = index + 1
 
-			if str_byte(value, index) == UNDERSCORE then
+			if str_byte(value, index) == BYTE.UNDERSCORE then
 				index = index + 1
 			end
 
@@ -88,10 +88,10 @@ local function is_valid_component(value)
 				return false
 			end
 
-		elseif byte == HYPHEN then
+		elseif byte == BYTE.HYPHEN then
 			repeat
 				index = index + 1
-			until str_byte(value, index) ~= HYPHEN
+			until str_byte(value, index) ~= BYTE.HYPHEN
 
 			if not is_ascii_lower_alnum(str_byte(value, index)) then
 				return false
@@ -130,7 +130,7 @@ local function is_valid_digest_algorithm(algorithm)
 
 		if is_ascii_alnum(byte) then
 			index = index + 1
-		elseif byte == HYPHEN or byte == UNDERSCORE or byte == DOT or byte == PLUS then
+		elseif byte == BYTE.HYPHEN or byte == BYTE.UNDERSCORE or byte == BYTE.DOT or byte == BYTE.PLUS then
 			index = index + 1
 
 			if not is_ascii_alpha(str_byte(algorithm, index)) then
