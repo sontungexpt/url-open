@@ -241,7 +241,9 @@ M.current = setmetatable({}, {
 --- @param override url-open.Options|nil
 --- @return url-open.Config
 M.override = function(override)
-	if override == nil then return M.current end
+    if override == nil then
+        return M.current
+    end
 
 	for key, value in pairs(override) do
 		config[key] = merge(config[key], value)

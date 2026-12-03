@@ -1,21 +1,74 @@
-# VALID CASES
+# VALID CASES: explicit schemes (any scheme), case-insensitive
 https://example.com/docs
-http://example.com
-ftp://host/file
-file:///tmp/example.txt
-ssh://host.example/repository
-git://host.example/repository.git
-<https://example.com>
-<mailto:user@example.com>
-<tel:+123456789>
-<data:text/plain,hello>
-[documentation](https://example.com/docs)
-[documentation](<https://example.com/docs>)
-git@github.com:owner/repository
-user@example.com:path/to/repository
-https://example.com/a(b(c))
-https://example.com/docs.
-(https://example.com/docs)
-# INVALID / IGNORED CASES
+HTTP://EXAMPLE.COM
+sftp://host.example/path
+ws://host.example/socket
+git+https://host.example/repository
+https://host.example/a%20b?x=1&y=2#frag
+https://maps.example.com/@37.77,-122.41,15z
+https://example.com/a_(balanced)
+https://ja.wikipedia.org/wiki/日本
+link='https://example.com/from-single-quotes'
+https://example.com/path。後続の文
+https://example.com/path followed-by-nbsp
+file:///home/user/document.txt
+file:/home/user/document.txt
+file://localhost/home/user/document.txt
+
+# VALID CASES: supported opaque schemes
+mailto:user@example.com?subject=Hello
+tel:+1-555-123-4567
+sms:+15551234567
+geo:37.77,-122.41
+magnet:?xt=urn:btih:abc
+urn:isbn:0451450523
+data:text/plain;base64,aGk=
+javascript:void(0)
+vbscript:alert(1)
+view-source:https://example.com
+
+# VALID CASES: SCP style (including subdomains, digits, and hyphens)
+git@github.com:owner/repository.git
+deploy-user@my-host.example.com:srv/app
+pkg@1.2.3.example.com:package.tar.gz
+
+# VALID CASES: bare web links and email addresses
 www.example.com/path
+www.sub.example.co.uk/path
+user@example.com
+first.last+tag@example-domain.co.uk
+
+# VALID CASES: protocol relative, only in an allowed preceding context
+src="//cdn.example.com/a.js"
+[documentation](//example.com/guide)
+(//[2001:db8::1]/path)
+
+# VALID CASES: angle autolinks, including punctuation kept inside brackets
+<https://example.com/docs.>
+<sftp://host.example/path>
+<mailto:user@example.com>
+<file:///tmp/document.txt>
+<data:text/plain,hello>
+<user@example.com>
+<git@github.com:owner/repository.git>
+<//host.example/path>
+
+# VALID CASES: commas and closing punctuation
+https://first.example.com/a,https://second.example.com/b
+https://maps.example.com/@37.77,-122.41,15z
+(https://example.com/a(b(c)))
+
+# INVALID / IGNORED CASES
 example.com/path
+foo:bar
+<xs:element>
+<std::vector>
+data:1
+ftp://
+file:/
+https://.example.com
+not-an-email@1.2.3
+<//>
+<//:80/path>
+// comment is not a protocol-relative link
+//TODO

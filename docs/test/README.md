@@ -29,7 +29,7 @@ also exercises the special GitHub parser gate for `.zshrc` files.
 
 | Fixture | Parser | Expected valid matches |
 | --- | --- | --- |
-| [`urls.txt`](urls.txt) | `urls` | `https://example.com/docs`, `<mailto:user@example.com>`, `[documentation](https://example.com/docs)`, `git@github.com:owner/repository` |
+| [`urls.txt`](urls.txt) | `urls` | Any `scheme://`, supported opaque schemes, file URL variants, SCP subdomains/digits/hyphens, bare `www.` and email links, context gated protocol relative URLs, angle autolinks, quoted URLs, comma splitting, UTF-8 text and CJK stop punctuation |
 | [`paths.txt`](paths.txt) | `path` | `~/projects/url-open/README.md`, `/tmp/url-open.log`, `C:/Users/me/file.txt`, `"~/My Documents/report.pdf"` |
 | [`github/.zshrc`](github/.zshrc) | `github` | `'owner/repository'`, `"another-owner/another.repository"`, `'owner/repository.git'` |
 | [`npm/package.json`](npm/package.json) | `npm` | `react`, `@scope/package`, `typescript`, `react-dom`, `fsevents`, `nested-package` |
@@ -55,7 +55,7 @@ also exercises the special GitHub parser gate for `.zshrc` files.
 
 | Fixture | Expected invalid/ignored match |
 | --- | --- |
-| [`urls.txt`](urls.txt) | `www.example.com/path`, `example.com/path` |
+| [`urls.txt`](urls.txt) | `example.com/path`, unknown opaque `foo:bar`, XML/C++ looking angle text, malformed data URLs, no-target scheme prefixes, malformed email and empty-host angle links, protocol relative URLs without an allowed preceding character |
 | [`paths.txt`](paths.txt) | `foo/bar`, `www.example.com/path` |
 | [`github/.zshrc`](github/.zshrc) | `"not a repository URL"` |
 | [`npm/package.json`](npm/package.json) | Root property `name` and its value |

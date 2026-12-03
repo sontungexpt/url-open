@@ -1,166 +1,329 @@
---- Generic URL source backed by the original deep Vim regex.
+--- Generic URL source built from Lua patterns only.
 ---
---- One parser handles explicit schemes, SCP-style `user@host.tld:` URLs,
---- and scheme-based angle-bracket URI autolinks.
+--- The parser RECOGNISES every format below. It never decides whether a link
+--- is safe: `opener.lua` does (allowlist for the OS, text view for the rest).
+---
+--- SUPPORTED FORMATS
+---
+--- 1. `scheme://body` with ANY scheme (letter, then letters, digits, `+`, `.`,
+---    `-`; case-insensitive)
+---      https://example.com/path?q=1&r=2#frag     HTTP://EXAMPLE.COM
+---      ftp:// ftps:// ssh:// git:// sftp:// ws:// wss:// irc:// ...
+---      http://[::1]:8080/             (IPv6 literal and port)
+---      https://host.com/a%20b         (percent-encoding)
+---      https://host.com/a_(b)         (balanced brackets are kept)
+---      https://maps.com/@37.77,-122.41,15z   (commas inside the URL)
+---      https://ja.wikipedia.org/wiki/日本     (non-ASCII, IRI)
+---      git+https://host.com/repo      (the whole text is the link)
+---    The scheme starts at a word boundary, so `sftp://x` is one `sftp` link.
+---
+--- 2. File URLs: `file:///path`, `file:/path`, `file://localhost/path`
+---
+--- 3. Opaque schemes `scheme:body` (see OPAQUE): mailto, tel, sms, smsto, mms,
+---    geo, magnet, urn, news, data, javascript, vbscript, xmpp, sip, sips,
+---    callto, facetime, skype, bitcoin, webcal, view-source, blob, doi
+---      mailto:user@host.com?subject=Hi%20there   tel:+1-555-123-4567
+---      geo:37.77,-122.41   magnet:?xt=urn:btih:abc   urn:isbn:0451450523
+---      data:text/plain;base64,aGk=   data:,hello   javascript:void(0)
+---    `data:` needs `;`, `,` or a media type (`a/b`) right after it, so
+---    `{data:1}` is not a link.
+---
+--- 4. SCP-style `user@host.tld:path` (subdomains, digits and `-` allowed; the
+---    host must end in a letter, so `pkg@1.2.3:` is not SCP)
+---      git@github.com:user/repo.git     deploy-user@my-host.example.com:srv/app
+---
+--- 5. `www.` links without a scheme (opened as https://...)
+---
+--- 6. Bare email addresses (opened as mailto:...); the domain must start with
+---    a letter and end in 2+ letters, so `pkg@1.0.0-beta` is not an email
+---
+--- 7. Bare protocol-relative `//host.tld/path` (opened as https://...), only
+---    right after `"` `'` `(` `=` `[` `{` or `,`, and only with a dotted or
+---    IPv6 host (so `// comment` and `//TODO` are not links)
+---      <script src="//cdn.example.com/a.js">     [t](//example.com/x)
+---
+--- 8. Angle-bracket autolinks `<uri>` (no spaces, no `<` or `>` inside;
+---    punctuation inside the brackets is kept)
+---      <https://x.com>  <mailto:a@b.com>  <tel:+123>  <file:///tmp/x>
+---      <sftp://h/x>  <data:text/plain,hi>  <magnet:?xt=...>
+---      <user@host.com>  <git@github.com:user/repo.git>  <//host.com/path>
+---    `scheme:` without `//` must be one of OPAQUE, so `<xs:element>` and
+---    `<std::vector>` are not links.
+---
+--- SPLITTING AND TRIMMING (formats 1-7)
+---    * `https://a.com,https://b.com` gives two links: a comma is a cut point
+---      only when a URL (scheme, `www.`, `mailto:`, `user@`) follows it.
+---    * A URL that starts right after a `'` ends at the next `'`.
+---    * A URL ends at CJK punctuation, curly quotes, an ellipsis, U+3000 and a
+---      no-break space (see STOPS).
+---    * Trailing `. , : ; ! ? ' " < >` are dropped, and so are unmatched
+---      `)` `]` `}` (for example the `)` of Markdown `[t](https://x.com)`).
+---    * Matches left with no target (`http://`, `file:/`, `mailto:`) are dropped.
+---    * A `www.` link right after `.`, `@`, `-`, `_` or `/` is skipped.
+---
+--- URL BODY CHARACTERS
+---    Letters, digits, bytes >= 128, and  & : # * @ ~ % _ - = ? ! + ; ( ) / [ ]
+---    { } $ , '  and `.` (the first character cannot be `.`). The URL stops at
+---    whitespace, `"`, `` ` ``, `|`, `\`, `^`, `<` and `>`.
+---
+--- NOT RECOGNISED
+---    * Schemes without `//` that are not in OPAQUE (`foo:bar` is just text).
+---    * SCP-style hosts without a dot (`git@myserver:repo.git`).
+---    * Dotted names without `www.` (`example.com/path`): too many false
+---      positives in code (`obj.method`, `file.txt`).
+---    * URLs wrapped over several lines (the parser works one line at a time).
+---    * Internationalised domain names are recognised, not converted to punycode.
+---
+--- Keep this file saved as UTF-8: `STOPS` contains literal CJK characters.
 
-local str_find, str_sub = string.find, string.sub
-local str_byte, str_match, str_lower = string.byte, string.match, string.lower
+local str_find, str_sub, str_byte = string.find, string.sub, string.byte
+local str_match, str_lower, str_gmatch = string.match, string.lower, string.gmatch
 
-local shared = require("url-open.parsers.shared.util")
-local trim_trailing_punctuation = shared.trim_trailing_punctuation
+local trim_trailing_punctuation = require("url-open.parsers.shared.util").trim_trailing_punctuation
 
-local BYTE = shared.BYTE
+local BYTE_QUOTE = 39 -- '
 
--- Parentheses are valid URL characters, including nested parentheses.
--- Unmatched trailing closing parentheses are handled by trim_trailing_punctuation.
-local DEEP_PATTERN = [[\v\c%(%(h?ttps?|ftp|file|ssh|git)://|[a-z]+[@][a-z]+[.][a-z]+:)%([&:#*@~%_\-=?!+;()/0-9a-z]+%(%([.;/?]|[.][.]+)[&:#*@~%_\-=?!+()/0-9a-z]+|:\d+|,%(%(%(h?ttps?|ftp|file|ssh|git)://|[a-z]+[@][a-z]+[.][a-z]+:)@![0-9a-z]+))*|\([&:#*@~%_\-=?!+;/.()0-9a-z]*\)|\[[&:#*@~%_\-=?!+;/.()0-9a-z]*\]|\{%([&:#*@~%_\-=?!+;/.()0-9a-z]*|\{[&:#*@~%_\-=?!+;/.()0-9a-z]*\})\})+]]
-local DEEP_REGEX = vim.regex(DEEP_PATTERN)
+-- ============================================================================
+-- Patterns
+-- ============================================================================
 
-local ANGLE_PATTERN = "<[^%s<>]+>"
+-- URL body. Trailing junk is trimmed afterwards; `,` and `'` are cut by
+-- `cut_point` when they end a URL.
+local CHARS = "%w&:#*@~%%_%-=?!+;()/%[%]{}$,'\128-\255"
+local TAIL = "[" .. CHARS .. "][" .. CHARS .. ".]*" -- first char cannot be '.'
 
--- Allowed schemes for angle-bracket URI autolinks.
--- Keys are lowercase; input schemes are normalized before lookup.
-local ANGLE_SCHEMES = {
-    http = true,
-    https = true,
-    ftp = true,
-    mailto = true,
-    tel = true,
-    data = true,
-    ssh = true,
-    git = true,
+local LOCAL = "[%w._%%+%-]+"
+local EMAIL_TAIL = "@%a[%w%-]*%.[%w.%-]*%a%a"
+local SCP_HEAD = "[%w._%-]+"
+local SCP_TAIL = "@[%w%-]+%.[%w.%-]*%a:"
+
+-- `%f[%w]` anchors at the start of a word. COLON captures the scheme and
+-- covers `scheme://`, `file:/` and opaque `scheme:body` in a single pass.
+local COLON = "%f[%w](%a[%w+.%-]*):" .. TAIL
+local SCP = "%f[%w]" .. SCP_HEAD .. SCP_TAIL .. TAIL
+local WWW = "%f[%w][wW][wW][wW]%." .. TAIL
+local EMAIL = "%f[%w]" .. LOCAL .. EMAIL_TAIL
+local PROTO = "//" .. TAIL
+
+local EMAIL_ONLY = "^" .. LOCAL .. EMAIL_TAIL .. "$"
+local SCP_ONLY = "^" .. SCP_HEAD .. SCP_TAIL .. "."
+
+-- Schemes written `scheme:body` (no `//`), lowercase.
+local OPAQUE = {
+	mailto = true, tel = true, sms = true, smsto = true, mms = true,
+	geo = true, magnet = true, urn = true, news = true, data = true,
+	javascript = true, vbscript = true, xmpp = true, sip = true, sips = true,
+	callto = true, facetime = true, skype = true, bitcoin = true,
+	webcal = true, ["view-source"] = true, blob = true, doi = true,
 }
 
---- Return the host portion of an authority, or nil when it is empty.
-local function host_of(authority)
-    -- Greedy `.*@` takes the last '@' that still leaves a non-empty host.
-    local host = str_match(authority, "^.*@(.+)$") or authority
+-- Bytes that may sit right before a bare `//host`: " ' ( = [ { ,
+local PROTO_BEFORE = {
+	[34] = true, [39] = true, [40] = true, [61] = true,
+	[91] = true, [123] = true, [44] = true,
+}
 
-    -- Drop a trailing numeric port.
-    local digit_end = #host
-    local has_digits = false
+-- Punctuation and spaces that end a URL (UTF-8 literals).
+local STOPS = {
+	"。", "、", "，", "；", "：", "！", "？", "（", "）",
+	"「", "」", "『", "』", "【", "】", "《", "》", "〈", "〉",
+	"“", "”", "‘", "’", "…",
+	"\227\128\128", -- U+3000 ideographic space
+	"\194\160", -- U+00A0 no-break space
+}
 
-    while digit_end > 0 do
-        local byte = str_byte(host, digit_end)
-		if byte < BYTE.DIGIT_0 or byte > BYTE.DIGIT_9 then break end
+-- ============================================================================
+-- Acceptance checks on the trimmed text
+-- ============================================================================
 
-        has_digits = true
-        digit_end = digit_end - 1
-    end
+--- `scheme://x`, `file:/x` or `scheme:body` for an OPAQUE scheme.
+--- `scheme` is lowercase and is the start of `url`.
+local function accept_colon(url, _, scheme)
+	local rest = str_sub(url, #scheme + 2)
 
-	if has_digits and digit_end > 0 and str_byte(host, digit_end) == BYTE.COLON then
-        host = str_sub(host, 1, digit_end - 1)
-    end
+	if scheme == "file" then return str_find(rest, "^/+[^/]") ~= nil end
+	if str_find(rest, "^//[^.]") then return true end
+	if not OPAQUE[scheme] then return false end
 
-    -- Unwrap an IPv6 literal.
-    if str_byte(host, 1) == BYTE.OPEN_SQUARE then
-        local close = str_find(host, "]", 2, true)
-        if close then
-            host = str_sub(host, 2, close - 1)
-        end
-    end
+	if scheme == "data" then
+		return str_find(rest, "^[;,]") ~= nil or str_find(rest, "^[%w.+%-]+/") ~= nil
+	end
 
-    return host ~= "" and host or nil
+	return str_find(rest, "^[^/]") ~= nil
 end
 
---- Check whether an angle-bracket candidate has an allowed scheme or host.
-local function is_openable_angle_url(value)
-    local scheme = str_match(value, "^([%a][%w+%.%-]*):")
-
-    if scheme then
-        return ANGLE_SCHEMES[str_lower(scheme)] == true
-    end
-
-    -- Without a scheme, only a protocol-relative URL with a host is accepted.
-    local authority = str_match(value, "^//([^/?#]*)")
-    return authority ~= nil and host_of(authority) ~= nil
+--- `user@host.tld:x`: trimming may have removed what followed the colon.
+local function accept_scp(url)
+	return str_find(url, SCP_ONLY) ~= nil
 end
 
---- Build a URL match from its zero-based starting column.
-local function build(col_start, raw, angle_autolink)
-    -- Angle brackets already delimit the URI, so trailing punctuation
-    -- inside them must remain part of the URL.
-    local url = angle_autolink and raw or trim_trailing_punctuation(raw)
-    if url == "" then return nil end
+--- `www.host.tld`, unless it is the tail of a longer host or URL.
+local function accept_www(url, before)
+	return before ~= 46 -- .
+		and before ~= 64 -- @
+		and before ~= 45 -- -
+		and before ~= 95 -- _
+		and before ~= 47 -- /
+		and str_find(url, "^%a+%.[^./]+%.[^./]") ~= nil
+end
 
-    if angle_autolink and not is_openable_angle_url(url) then
-        return nil
-    end
+--- `//host.tld/x` right after a quote, bracket or `=`, with a real host.
+local function accept_proto(url, before)
+	if not PROTO_BEFORE[before] then return false end
 
-    return {
-        col_start = col_start,
-        col_end = col_start + #url,
-        url = url,
-    }
+	local authority = str_match(url, "^//([^/?#]*)")
+	return authority ~= nil
+		and (str_find(authority, "^[%w%-]+%.[%w.%-]") ~= nil or str_find(authority, "^%[") ~= nil)
+end
+
+-- ============================================================================
+-- Angle-bracket autolinks
+-- ============================================================================
+
+--- Whether an authority has a host once userinfo and port are removed.
+--- IPv6 literals need no special case: `[::1]:80` keeps `[::1]`.
+local function has_host(authority)
+	local host = str_match(authority, "^.*@(.*)$") or authority
+	return host ~= "" and not str_find(host, "^:%d*$")
+end
+
+--- Target for an angle-bracket candidate, or nil when it is not a link.
+local function angle_target(inner)
+	local scheme = str_match(inner, "^(%a[%w+.%-]*):")
+	if scheme then
+		return accept_colon(inner, nil, str_lower(scheme)) and inner or nil
+	end
+
+	if str_find(inner, EMAIL_ONLY) then return "mailto:" .. inner end
+	if str_find(inner, SCP_ONLY) then return inner end
+
+	-- Protocol-relative: a host is required.
+	local authority = str_match(inner, "^//([^/?#]*)")
+	return authority and has_host(authority) and inner or nil
+end
+
+-- ============================================================================
+-- Scanning
+-- ============================================================================
+
+--- Whether a URL starts at `pos`: a comma right before it ends the previous one.
+local function starts_url(value, pos)
+	return str_find(value, "^%a[%w+.%-]*://", pos)
+		or str_find(value, "^[wW][wW][wW]%.", pos)
+		or str_find(value, "^[mM][aA][iI][lL][tT][oO]:", pos)
+		or str_find(value, "^[%w._%-]+@", pos)
+end
+
+--- Where a match must end, as a byte count: before the closing quote of a
+--- quoted URL, before a comma that starts another URL, or before CJK punctuation.
+---
+--- @param value string matched text
+--- @param before integer|nil byte right before the match
+--- @return integer keep
+local function cut_point(value, before)
+	local keep = #value
+
+	if before == BYTE_QUOTE then
+		local quote = str_find(value, "'", 1, true)
+		if quote then keep = quote - 1 end
+	end
+
+	local comma = str_find(value, ",", 1, true)
+	while comma and comma <= keep do
+		if starts_url(value, comma + 1) then
+			keep = comma - 1
+			break
+		end
+		comma = str_find(value, ",", comma + 1, true)
+	end
+
+	if str_find(value, "[\128-\255]") then
+		for i = 1, #STOPS do
+			local stop = str_find(value, STOPS[i], 1, true)
+			if stop and stop <= keep then keep = stop - 1 end
+		end
+	end
+
+	return keep
+end
+
+--- Find every match of one pattern and append the resulting links.
+---
+--- @param line string
+--- @param pattern string a leading capture, when present, is the scheme
+--- @param accept? fun(url: string, before: integer|nil, scheme: string|nil): boolean
+--- @param prefix? string text added in front of the target (range is unchanged)
+--- @param links url-open.Link[]
+local function scan(line, pattern, accept, prefix, links)
+	local init = 1
+
+	while true do
+		local s, e, scheme = str_find(line, pattern, init)
+		if not s then return end
+
+		init = e + 1
+
+		local before = s > 1 and str_byte(line, s - 1) or nil
+		local value = str_sub(line, s, e)
+		local keep = cut_point(value, before)
+
+		if keep < #value then
+			value = str_sub(value, 1, keep)
+			-- Resume at the cut so the URL after it is found (always advances).
+			init = s + (keep > 0 and keep or 1)
+		end
+
+		local url = trim_trailing_punctuation(value)
+		local lower = scheme and str_lower(scheme)
+
+		if url ~= "" and (not accept or accept(url, before, lower)) then
+			links[#links + 1] = {
+				col_start = s - 1,
+				col_end = s - 1 + #url,
+				url = prefix and (prefix .. url) or url,
+			}
+		elseif scheme and str_find(value, "://", 1, true) then
+			-- `xs:http://a.com`: the rejected prefix hides a real URL.
+			init = s + #scheme + 1
+		end
+	end
 end
 
 --- @type url-open.Parser
 return {
-    parse = function(_, line, bufnr, row)
-        local line_len = #line
-        local links
-        local count = 0
+	parse = function(_, line)
+		-- Cheap plain checks first: most lines contain none of these.
+		local colon = str_find(line, ":", 1, true)
+		local at = str_find(line, "@", 1, true)
+		local angle = str_find(line, "<", 1, true)
+		local slashes = str_find(line, "//", 1, true)
+		local www = str_find(line, "[wW][wW][wW]%.")
 
-        -- Detect scheme-based and SCP-style URLs.
-        --
-        -- match_line() supports a starting byte offset without allocating
-        -- a new suffix string for every subsequent match. This relies on
-        -- `line` being identical to the current buffer line at `bufnr, row`.
-        local init = 0
+		if not (colon or at or angle or slashes or www) then return nil end
 
-        while init < line_len do
-            local rel_start, rel_end = DEEP_REGEX:match_line(bufnr, row, init)
-            if not rel_start then break end
+		local links = {}
 
-            local start_col = init + rel_start
-            local end_col = init + rel_end
+		-- Angle links come first: on an identical range the earlier candidate
+		-- wins, and brackets keep punctuation that trimming would drop.
+		if angle then
+			for pos, inner in str_gmatch(line, "()<([^%s<>]+)>") do
+				local url = angle_target(inner)
+				-- '<' (one-based) equals the zero-based column of the first URL byte.
+				if url then
+					links[#links + 1] = { col_start = pos, col_end = pos + #inner, url = url }
+				end
+			end
+		end
 
-            local link = build(
-                start_col,
-                str_sub(line, start_col + 1, end_col)
-            )
+		if colon then
+			scan(line, COLON, accept_colon, nil, links)
+			if at then scan(line, SCP, accept_scp, nil, links) end
+		end
 
-            if link then
-                if not links then links = {} end
+		if at then scan(line, EMAIL, nil, "mailto:", links) end
+		if www then scan(line, WWW, accept_www, "https://", links) end
+		if slashes then scan(line, PROTO, accept_proto, nil, links) end
 
-                count = count + 1
-                links[count] = link
-            end
-
-            -- Resume at the exclusive end of the previous match.
-            init = end_col
-        end
-
-        -- Detect scheme-based angle-bracket URI autolinks.
-        init = 1
-
-        while true do
-            local start_pos, end_pos = str_find(line, ANGLE_PATTERN, init)
-            if not start_pos then break end
-
-            -- The one-based position of '<' is also the zero-based
-            -- column of the first URL byte immediately after it.
-            local link = build(
-                start_pos,
-                str_sub(line, start_pos + 1, end_pos - 1),
-                true
-            )
-
-            if link then
-                if not links then links = {} end
-
-                count = count + 1
-                links[count] = link
-            end
-
-            -- string.find() uses one-based inclusive end positions.
-            init = end_pos + 1
-        end
-
-        if count == 0 then return nil end
-
-        -- Some angle candidates may overlap deep matches. Let the central
-        -- collector sort candidates and resolve those overlaps.
-        return links
-    end,
+		return links[1] and links or nil
+	end,
 }
