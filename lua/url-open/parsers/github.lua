@@ -42,10 +42,13 @@ local GITHUB_URL = "https://github.com/"
 local MAX_OWNER_LEN = 39
 local MAX_REPO_LEN = 100
 
-local shared = require("url-open.parsers.shared.util")
-local BYTE = shared.BYTE
 local GIT_SUFFIX = ".git"
 local WIKI_SUFFIX = ".wiki"
+local GIT_SUFFIX_LEN = #GIT_SUFFIX
+local WIKI_SUFFIX_LEN = #WIKI_SUFFIX
+
+local shared = require("url-open.parsers.shared.util")
+local BYTE = shared.BYTE
 
 local type = type
 local str_byte, str_find, str_sub = string.byte, string.find, string.sub
@@ -76,31 +79,22 @@ local NOT_OWNERS = {
 local function is_valid_owner(owner)
 	local len = #owner
 
-	if len == 0 or len > MAX_OWNER_LEN then
-		return false
-	end
+	if len == 0 or len > MAX_OWNER_LEN then return false end
 
-	if NOT_OWNERS[str_lower(owner)] then
-		return false
-	end
+	if NOT_OWNERS[str_lower(owner)] then return false end
 
-	if str_byte(owner, 1) == BYTE.HYPHEN or str_byte(owner, len) == BYTE.HYPHEN then
-		return false
-	end
+	if str_byte(owner, 1) == BYTE.HYPHEN or str_byte(owner, len) == BYTE.HYPHEN then return false end
 
 	return not str_find(owner, "--", 1, true)
 end
 
 --- Normalize the conventional Git clone suffix.
 ---
---- GitHub removes `.git` when it appears at the end of a repository
---- name, and plugin specifications commonly include this suffix.
----
 --- @param repo string
 --- @return string
 local function strip_git_suffix(repo)
-	if #repo >= #GIT_SUFFIX and str_sub(repo, -#GIT_SUFFIX) == GIT_SUFFIX then
-		return str_sub(repo, 1, #repo - #GIT_SUFFIX)
+	if #repo >= GIT_SUFFIX_LEN and str_sub(repo, -GIT_SUFFIX_LEN) == GIT_SUFFIX then
+		return str_sub(repo, 1, -GIT_SUFFIX_LEN - 1)
 	end
 
 	return repo
@@ -116,21 +110,15 @@ end
 local function is_valid_repo(repo)
 	local len = #repo
 
-	if len == 0 or len > MAX_REPO_LEN then
-		return false
-	end
+	if len == 0 or len > MAX_REPO_LEN then return false end
 
 	-- Reject path traversal components.
-	if repo == "." or repo == ".." then
-		return false
-	end
+	if repo == "." or repo == ".." then return false end
 
-	local lower = str_lower(repo)
+	-- Only the final five characters are needed for suffix validation.
+	local suffix = str_lower(str_sub(repo, -WIKI_SUFFIX_LEN))
 
-	-- `.wiki` is reserved for the repository wiki.
-	-- A second `.git` suffix cannot represent a valid repository name.
-	return str_sub(lower, -#WIKI_SUFFIX) ~= WIKI_SUFFIX
-		and str_sub(lower, -#GIT_SUFFIX) ~= GIT_SUFFIX
+	return suffix ~= WIKI_SUFFIX and str_sub(suffix, -GIT_SUFFIX_LEN) ~= GIT_SUFFIX
 end
 
 ---@type url-open.Parser
@@ -142,22 +130,17 @@ return {
 	---
 	--- Repository allows GitHub's ASCII naming characters.
 	pattern = "([\"'])([A-Za-z0-9%-]+)/([A-Za-z0-9._%-]+)%1",
+
 	resolve = function(_, match)
 		local owner, repo = match.captures[2], match.captures[3]
 
-		if type(owner) ~= "string" or type(repo) ~= "string" then
-			return nil
-		end
+		if type(owner) ~= "string" or type(repo) ~= "string" then return nil end
 
-		if not is_valid_owner(owner) then
-			return nil
-		end
+		if not is_valid_owner(owner) then return nil end
 
 		local name = strip_git_suffix(repo)
 
-		if not is_valid_repo(name) then
-			return nil
-		end
+		if not is_valid_repo(name) then return nil end
 
 		-- Exclude the surrounding quotes from the highlighted range.
 		-- Keep the original `.git` text highlighted when present.
