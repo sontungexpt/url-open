@@ -124,7 +124,13 @@ local fs_access, fs_stat = uv.fs_access, uv.fs_stat
 local fs_abspath, fs_normalize = fs.abspath, fs.normalize
 local os_getenv = uv.os_getenv
 
-local trim_punctuation = require("url-open.parsers.shared.util").trim_trailing_punctuation
+local shared = require("url-open.parsers.shared.util")
+local trim_trailing_punctuation = shared.trim_trailing_punctuation
+local is_ascii_space = shared.is_ascii_space
+local is_ascii_alpha = shared.is_ascii_alpha
+local is_ascii_alnum = shared.is_ascii_alnum
+local skip_space = shared.skip_space
+local skip_space_backwards = shared.skip_space_backwards
 
 -- ============================================================================
 -- Constants
@@ -133,10 +139,11 @@ local trim_punctuation = require("url-open.parsers.shared.util").trim_trailing_p
 local WINDOWS_PATHS = uv.os_uname().sysname == "Windows_NT"
 local NORMALIZE_OPTS = { expand_env = false }
 
-local TILDE, DOLLAR, PERCENT = 126, 36, 37
-local DOT, SLASH, BACKSLASH = 46, 47, 92
-local DOUBLE_QUOTE, SINGLE_QUOTE, GT = 34, 39, 62
-local HASH, QUESTION = 35, 63
+local BANG, DOUBLE_QUOTE, HASH, DOLLAR, PERCENT, SINGLE_QUOTE = 33, 34, 35, 36, 37, 39
+local OPEN_ROUND, PLUS, COMMA, HYPHEN, DOT, SLASH = 40, 43, 44, 45, 46, 47
+local COLON, SEMICOLON, EQUALS, GT, QUESTION, AT = 58, 59, 61, 62, 63, 64
+local OPEN_SQUARE, BACKSLASH, UNDERSCORE = 91, 92, 95
+local OPEN_CURLY, PIPE, TILDE, UTF8_START = 123, 124, 126, 128
 
 ---@type table<integer, boolean>
 local SEP = {
@@ -176,13 +183,13 @@ local QUOTED_BODY = "^[%w._+@\128-\255 ()/%-" .. (WINDOWS_PATHS and "\\\\" or "'
 
 ---@type table<integer, true>
 local BOUNDARY = {
-	[61] = true,
-	[40] = true,
-	[91] = true,
-	[123] = true,
-	[44] = true,
-	[59] = true,
-	[124] = true,
+	[EQUALS] = true,
+	[OPEN_ROUND] = true,
+	[OPEN_SQUARE] = true,
+	[OPEN_CURLY] = true,
+	[COMMA] = true,
+	[SEMICOLON] = true,
+	[PIPE] = true,
 }
 
 ---@type table<string, true>
@@ -267,10 +274,10 @@ local PATH_ATTRIBUTES = {
 ---@type table<integer, true>
 local IS_COMPONENT = {
 	[DOT] = true,
-	[95] = true,
-	[45] = true,
-	[43] = true,
-	[64] = true,
+	[UNDERSCORE] = true,
+	[HYPHEN] = true,
+	[PLUS] = true,
+	[AT] = true,
 }
 
 -- ============================================================================
@@ -280,21 +287,15 @@ local IS_COMPONENT = {
 --- ASCII letter or UTF-8 byte.
 ---@param byte integer|nil
 ---@return boolean
-local function is_alpha(byte)
-	return byte ~= nil and ((byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte >= 128)
-end
+local function is_alpha(byte) return is_ascii_alpha(byte) or (byte ~= nil and byte >= UTF8_START) end
 
 ---@param byte integer|nil
 ---@return boolean
-local function is_alnum(byte) return byte ~= nil and ((byte >= 48 and byte <= 57) or is_alpha(byte)) end
+local function is_alnum(byte) return is_ascii_alnum(byte) or (byte ~= nil and byte >= UTF8_START) end
 
 ---@param byte integer|nil
 ---@return boolean
 local function is_component(byte) return IS_COMPONENT[byte] == true or is_alnum(byte) end
-
----@param byte integer|nil
----@return boolean
-local function is_space(byte) return byte == 32 or (byte ~= nil and byte >= 9 and byte <= 13) end
 
 --- Check whether a string contains at least one alphanumeric byte.
 ---@param value string
@@ -410,7 +411,7 @@ local function is_non_path_reference(raw, first, last, separator)
 	local colon
 
 	for index = first, last do
-		if str_byte(raw, index) == 58 then
+		if str_byte(raw, index) == COLON then
 			colon = colon or index
 
 			-- The generic URL parser owns scheme-based URLs.
@@ -431,7 +432,7 @@ local function is_non_path_reference(raw, first, last, separator)
 					pos = pos - 1
 				end
 
-				if pos < end_pos and str_byte(raw, pos) == 64 then
+				if pos < end_pos and str_byte(raw, pos) == AT then
 					pos = pos - 1
 					end_pos = pos
 
@@ -665,7 +666,7 @@ end
 ---@param value string
 ---@return string
 local function trim_path_punctuation(value)
-	local trimmed = trim_punctuation(value)
+	local trimmed = trim_trailing_punctuation(value)
 
 	if trimmed == value then return value end
 
@@ -674,7 +675,7 @@ local function trim_path_punctuation(value)
 	if not head then return trimmed end
 
 	local at = #head + 1
-	local protected = trim_punctuation(head .. "\1" .. tail)
+	local protected = trim_trailing_punctuation(head .. "\1" .. tail)
 
 	return str_sub(protected, 1, at - 1) .. ".." .. str_sub(protected, at + 1)
 end
@@ -734,7 +735,7 @@ local function may_start_path(raw, start)
 
 	if
 		WINDOWS_PATHS
-		and (first == BACKSLASH or first == PERCENT or (is_alpha(first) and second == 58 and SEP[third]))
+		and (first == BACKSLASH or first == PERCENT or (is_alpha(first) and second == COLON and SEP[third]))
 	then
 		return true
 	end
@@ -743,7 +744,7 @@ local function may_start_path(raw, start)
 
 	-- PLAIN_HEAD is anchored to the beginning of its subject. Scan bytes
 	-- directly because `start` may be inside the token.
-	if not (is_alnum(first) or first == DOT or first == 95 or first == 64) then return false end
+	if not (is_alnum(first) or first == DOT or first == UNDERSCORE or first == AT) then return false end
 
 	local finish = start + 1
 
@@ -905,6 +906,10 @@ end
 ---@field base_dir? string
 ---@field links? url-open.Link[]
 
+---@class url-open.parser.Path.AttributeRange
+---@field start integer
+---@field finish integer
+
 ---@param scan url-open.parser.Path.PathScan
 ---@return string
 local function get_base_dir(scan)
@@ -981,11 +986,11 @@ end
 ---@param open integer
 ---@return integer|nil close
 ---@return boolean unterminated_quote
----@return { start: integer, finish: integer }[]|nil attributes
+---@return url-open.parser.Path.AttributeRange[]|nil attributes
 local function scan_tag(line, open)
 	local len = #line
 	local first = str_byte(line, open + 1)
-	local collect = first ~= 47 and first ~= 33 and first ~= 63
+	local collect = first ~= SLASH and first ~= BANG and first ~= QUESTION
 	local attributes
 	local pos = open + 1
 
@@ -996,7 +1001,7 @@ local function scan_tag(line, open)
 
 		if byte == GT then return pos, false, attributes end
 
-		if is_space(byte) then break end
+		if is_ascii_space(byte) then break end
 
 		if byte == SLASH then
 			local close = str_find(line, ">", pos + 1, true)
@@ -1010,9 +1015,7 @@ local function scan_tag(line, open)
 
 	while pos <= len do
 		-- Attribute names must be separated by whitespace.
-		while is_space(str_byte(line, pos)) do
-			pos = pos + 1
-		end
+		pos = skip_space(line, pos)
 
 		local byte = str_byte(line, pos)
 
@@ -1030,7 +1033,7 @@ local function scan_tag(line, open)
 		while pos <= len do
 			byte = str_byte(line, pos)
 
-			if is_space(byte) or byte == 61 or byte == SLASH or byte == GT then break end
+			if is_ascii_space(byte) or byte == EQUALS or byte == SLASH or byte == GT then break end
 
 			pos = pos + 1
 		end
@@ -1040,18 +1043,12 @@ local function scan_tag(line, open)
 		if name_end < name_start then
 			pos = pos + 1
 		else
-			while is_space(str_byte(line, pos)) do
-				pos = pos + 1
-			end
+			pos = skip_space(line, pos)
 
 			local value_first, value_last
 
-			if str_byte(line, pos) == 61 then
-				pos = pos + 1
-
-				while is_space(str_byte(line, pos)) do
-					pos = pos + 1
-				end
+			if str_byte(line, pos) == EQUALS then
+				pos = skip_space(line, pos + 1)
 
 				local quote = str_byte(line, pos)
 
@@ -1068,7 +1065,7 @@ local function scan_tag(line, open)
 					while pos <= len do
 						byte = str_byte(line, pos)
 
-						if is_space(byte) or byte == GT then break end
+						if is_ascii_space(byte) or byte == GT then break end
 
 						pos = pos + 1
 					end
@@ -1099,7 +1096,7 @@ end
 ---@param line string
 ---@param open integer
 ---@return integer|nil close
----@return { start: integer, finish: integer }[]|nil attributes
+---@return url-open.parser.Path.AttributeRange[]|nil attributes
 local function find_markup_end(line, open)
 	if str_sub(line, open, open + 3) == "<!--" then
 		local finish = str_find(line, "-->", open + 4, true)
@@ -1120,7 +1117,7 @@ end
 
 ---@param line string
 ---@return string scan_line
----@return { start: integer, finish: integer }[]|nil attributes
+---@return url-open.parser.Path.AttributeRange[]|nil attributes
 local function mask_markup(line)
 	local parts, part_count, attributes = nil, 0, nil
 	local last, init = 1, 1
@@ -1167,19 +1164,13 @@ end
 
 ---@param scan url-open.parser.Path.PathScan
 ---@param line string original line
----@param attributes { start: integer, finish: integer }[]
+---@param attributes url-open.parser.Path.AttributeRange[]
 local function scan_attributes(scan, line, attributes)
 	for index = 1, #attributes do
 		local attribute = attributes[index]
-		local first, last = attribute.start, attribute.finish
+		local first, last = skip_space(line, attribute.start), attribute.finish
 
-		while first <= last and is_space(str_byte(line, first)) do
-			first = first + 1
-		end
-
-		while last >= first and is_space(str_byte(line, last)) do
-			last = last - 1
-		end
+		if first <= last then last = skip_space_backwards(line, last) end
 
 		-- Remove URI query and fragment suffixes.
 		for position = first, last do
@@ -1191,9 +1182,7 @@ local function scan_attributes(scan, line, attributes)
 			end
 		end
 
-		while last >= first and is_space(str_byte(line, last)) do
-			last = last - 1
-		end
+		if first <= last then last = skip_space_backwards(line, last) end
 
 		if first <= last and not is_non_path_reference(line, first, last) then
 			local value = clean(str_sub(line, first, last))

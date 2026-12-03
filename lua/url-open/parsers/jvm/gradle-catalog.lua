@@ -4,7 +4,11 @@ local api = vim.api
 local str_byte, str_sub = string.byte, string.sub
 local str_find, str_match = string.find, string.match
 
-local buffer_scan = require("url-open.parsers.shared.util").create_buffer_scan()
+local shared = require("url-open.parsers.shared.util")
+local buffer_scan = shared.create_buffer_scan()
+local is_ascii_identifier_byte = shared.is_ascii_identifier_byte
+local is_horizontal_space = shared.is_horizontal_space
+local skip_horizontal_space = shared.skip_horizontal_space
 local dependency_url = require("url-open.parsers.jvm.shared.dependency_url")
 
 local SECTION_PATTERN = "^%s*%[([^%]]+)%]"
@@ -21,7 +25,8 @@ local OPEN_CURLY, CLOSE_CURLY = 123, 125
 local OPEN_SQUARE, CLOSE_SQUARE = 91, 93
 local DOUBLE_QUOTE, SINGLE_QUOTE = 34, 39
 local BACKSLASH, COMMENT, EQUALS = 92, 35, 61
-local COMMA, SPACE, TAB = 44, 32, 9
+local COMMA = 44
+local TRIPLE_QUOTE_LEN = 3
 
 ---@class url-open.parser.GradleCatalog.Entry
 ---@field section string
@@ -37,33 +42,36 @@ local COMMA, SPACE, TAB = 44, 32, 9
 ---@field name_col? integer
 ---@field name_end? integer
 
---- Whether a byte can occur in an unquoted TOML key.
----@param byte integer|nil
----@return boolean
-local function is_key_byte(byte)
-	return byte ~= nil
-		and (
-			(byte >= 48 and byte <= 57)
-			or (byte >= 65 and byte <= 90)
-			or (byte >= 97 and byte <= 122)
-			or byte == 45
-			or byte == 46
-			or byte == 95
-		)
-end
-
---- Skip horizontal whitespace.
+--- Find the end of a triple-quoted string, returning the position after it.
 ---@param line string
----@param pos integer
----@return integer
-local function skip_space(line, pos)
-	while true do
-		local byte = str_byte(line, pos)
-		if byte ~= SPACE and byte ~= TAB then break end
-		pos = pos + 1
-	end
+---@param quote integer
+---@param pos integer 1-based byte position to start scanning
+---@return integer|nil next_pos
+local function find_multiline_quote_end(line, quote, pos)
+	local len = #line
 
-	return pos
+	while pos <= len do
+		local byte = str_byte(line, pos)
+
+		if quote == DOUBLE_QUOTE and byte == BACKSLASH then
+			pos = pos + 2
+
+		elseif byte == quote then
+			local run_end = pos
+			while str_byte(line, run_end) == quote do
+				run_end = run_end + 1
+			end
+
+			if run_end - pos >= TRIPLE_QUOTE_LEN then
+				return run_end
+			end
+
+			pos = run_end
+
+		else
+			pos = pos + 1
+		end
+	end
 end
 
 --- Find the end of a TOML string.
@@ -83,37 +91,19 @@ local function find_string_end(line, open)
 	local multiline = str_byte(line, open + 1) == quote
 		and str_byte(line, open + 2) == quote
 
-	local pos = open + (multiline and 3 or 1)
-	local len = #line
-
-	while pos <= len do
-		local byte = str_byte(line, pos)
-
-		if quote == DOUBLE_QUOTE and byte == BACKSLASH then
-			pos = pos + 2
-
-		elseif byte == quote then
-			if not multiline then
-				return pos, pos + 1, false
-			end
-
-			local run_end = pos
-			while str_byte(line, run_end) == quote do
-				run_end = run_end + 1
-			end
-
-			if run_end - pos >= 3 then
-				return run_end - 3, run_end, true
-			end
-
-			pos = run_end
-
-		else
-			pos = pos + 1
-		end
+	if not multiline then
+		local escape = quote == DOUBLE_QUOTE and BACKSLASH or nil
+		local close, next_pos = shared.find_quote_end(line, open, escape)
+		return close, next_pos, false
 	end
 
-	return nil, nil, multiline
+	local next_pos = find_multiline_quote_end(line, quote, open + TRIPLE_QUOTE_LEN)
+
+	if next_pos then
+		return next_pos - TRIPLE_QUOTE_LEN, next_pos, true
+	end
+
+	return nil, nil, true
 end
 
 --- Find the end of a multiline string on a subsequent row.
@@ -122,31 +112,7 @@ end
 ---@param init? integer
 ---@return integer|nil next_pos
 local function find_multiline_string_end(line, quote, init)
-	local pos = init or 1
-	local len = #line
-
-	while pos <= len do
-		local byte = str_byte(line, pos)
-
-		if quote == DOUBLE_QUOTE and byte == BACKSLASH then
-			pos = pos + 2
-
-		elseif byte == quote then
-			local run_end = pos
-			while str_byte(line, run_end) == quote do
-				run_end = run_end + 1
-			end
-
-			if run_end - pos >= 3 then
-				return run_end
-			end
-
-			pos = run_end
-
-		else
-			pos = pos + 1
-		end
-	end
+	return find_multiline_quote_end(line, quote, init or 1)
 end
 
 --- Find an unterminated multiline string outside an active inline table.
@@ -188,7 +154,7 @@ end
 ---@param line string
 ---@return integer|nil
 local function assignment_value_start(line)
-	local pos = skip_space(line, 1)
+	local pos = skip_horizontal_space(line, 1)
 	local byte = str_byte(line, pos)
 
 	if byte == DOUBLE_QUOTE or byte == SINGLE_QUOTE then
@@ -201,15 +167,15 @@ local function assignment_value_start(line)
 
 		repeat
 			pos = pos + 1
-		until not is_key_byte(str_byte(line, pos))
+		until not is_ascii_identifier_byte(str_byte(line, pos))
 
 		if pos == first then return nil end
 	end
 
-	pos = skip_space(line, pos)
+	pos = skip_horizontal_space(line, pos)
 	if str_byte(line, pos) ~= EQUALS then return nil end
 
-	return skip_space(line, pos + 1)
+	return skip_horizontal_space(line, pos + 1)
 end
 
 --- Read a possible TOML key without allocating its contents unless needed.
@@ -239,7 +205,7 @@ local function read_key(line, pos)
 		return pos + 1, value_end - 1, next_pos, false
 	end
 
-	if not is_key_byte(byte) then
+	if not is_ascii_identifier_byte(byte) then
 		return nil, nil, pos + 1, false
 	end
 
@@ -247,7 +213,7 @@ local function read_key(line, pos)
 
 	repeat
 		pos = pos + 1
-	until not is_key_byte(str_byte(line, pos))
+	until not is_ascii_identifier_byte(str_byte(line, pos))
 
 	return first, pos - 1, pos, false
 end
@@ -281,7 +247,7 @@ local function scan_inline_table(line, init, entry, row, process_field)
 	while pos <= len do
 		local byte = str_byte(line, pos)
 
-		if byte == SPACE or byte == TAB or byte == COMMA then
+		if is_horizontal_space(byte) or byte == COMMA then
 			pos = pos + 1
 
 		elseif byte == COMMENT then
@@ -312,7 +278,7 @@ local function scan_inline_table(line, init, entry, row, process_field)
 
 			pos = pos + 1
 
-		elseif is_key_byte(byte) or byte == DOUBLE_QUOTE or byte == SINGLE_QUOTE then
+		elseif is_ascii_identifier_byte(byte) or byte == DOUBLE_QUOTE or byte == SINGLE_QUOTE then
 			local key_start, key_end, next_pos, multiline = read_key(line, pos)
 
 			if not next_pos then
@@ -327,10 +293,10 @@ local function scan_inline_table(line, init, entry, row, process_field)
 			end
 
 			if key_start then
-				local value_pos = skip_space(line, next_pos)
+				local value_pos = skip_horizontal_space(line, next_pos)
 
 				if str_byte(line, value_pos) == EQUALS then
-					value_pos = skip_space(line, value_pos + 1)
+					value_pos = skip_horizontal_space(line, value_pos + 1)
 
 					local value_quote = str_byte(line, value_pos)
 
@@ -354,7 +320,7 @@ local function scan_inline_table(line, init, entry, row, process_field)
 								entry,
 								str_sub(line, key_start, key_end),
 								line,
-								value_pos + (value_multiline and 3 or 1),
+								value_pos + (value_multiline and TRIPLE_QUOTE_LEN or 1),
 								value_end,
 								row
 							)

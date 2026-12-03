@@ -11,10 +11,13 @@
 
 local api = vim.api
 
-local floor = math.floor
 local str_byte, str_find, str_sub = string.byte, string.find, string.sub
 
-local buffer_scan = require("url-open.parsers.shared.util").create_buffer_scan()
+local shared = require("url-open.parsers.shared.util")
+local buffer_scan = shared.create_buffer_scan()
+local is_ascii_lower_alnum = shared.is_ascii_lower_alnum
+local is_ascii_space = shared.is_ascii_space
+local skip_space = shared.skip_space
 
 local PACKAGIST_URL = "https://packagist.org/packages/"
 
@@ -23,6 +26,7 @@ local PACKAGIST_URL = "https://packagist.org/packages/"
 -- ============================================================================
 
 local DOUBLE_QUOTE, BACKSLASH = 34, 92
+local HYPHEN, DOT, UNDERSCORE = 45, 46, 95
 local OPEN_BRACE, CLOSE_BRACE, COLON = 123, 125, 58
 
 local REQUIRE = "require"
@@ -37,15 +41,6 @@ local ENTRY_PATTERN =
 -- ============================================================================
 -- Package validation
 -- ============================================================================
-
---- Whether a byte is a lowercase ASCII letter or digit.
----@param byte integer|nil
----@return boolean
-local function is_lower_alnum(byte)
-	return byte ~= nil
-		and ((byte >= 48 and byte <= 57)
-			or (byte >= 97 and byte <= 122))
-end
 
 --- Validate one Composer package-name component.
 ---
@@ -62,8 +57,8 @@ end
 ---@param allow_double_hyphen boolean
 ---@return boolean
 local function is_valid_component(value, first, last, allow_double_hyphen)
-	if not is_lower_alnum(str_byte(value, first))
-		or not is_lower_alnum(str_byte(value, last))
+	if not is_ascii_lower_alnum(str_byte(value, first))
+		or not is_ascii_lower_alnum(str_byte(value, last))
 	then
 		return false
 	end
@@ -73,20 +68,20 @@ local function is_valid_component(value, first, last, allow_double_hyphen)
 	while index <= last do
 		local byte = str_byte(value, index)
 
-		if is_lower_alnum(byte) then
+		if is_ascii_lower_alnum(byte) then
 			index = index + 1
 
-		elseif byte == 46 or byte == 95 or byte == 45 then
+		elseif byte == DOT or byte == UNDERSCORE or byte == HYPHEN then
 			if allow_double_hyphen
-				and byte == 45
-				and str_byte(value, index + 1) == 45
+				and byte == HYPHEN
+				and str_byte(value, index + 1) == HYPHEN
 			then
 				index = index + 2
 			else
 				index = index + 1
 			end
 
-			if not is_lower_alnum(str_byte(value, index)) then
+			if not is_ascii_lower_alnum(str_byte(value, index)) then
 				return false
 			end
 
@@ -116,48 +111,6 @@ end
 -- JSON scanning
 -- ============================================================================
 
----@param byte integer|nil
----@return boolean
-local function is_json_space(byte)
-	return byte == 32 or (byte ~= nil and byte >= 9 and byte <= 13)
-end
-
---- Find the closing quote of a JSON string.
----
---- Escaped quotes are skipped, so braces inside strings never affect
---- dependency-section depth.
----@param line string
----@param open integer
----@return integer|nil
-local function json_string_end(line, open)
-	local index = open + 1
-	local len = #line
-
-	while index <= len do
-		local byte = str_byte(line, index)
-
-		if byte == DOUBLE_QUOTE then
-			return index
-		elseif byte == BACKSLASH then
-			index = index + 2
-		else
-			index = index + 1
-		end
-	end
-end
-
---- Skip JSON whitespace and return the next 1-based byte position.
----@param line string
----@param index integer
----@return integer
-local function skip_json_space(line, index)
-	while is_json_space(str_byte(line, index)) do
-		index = index + 1
-	end
-
-	return index
-end
-
 --- Whether a root-level JSON key is a dependency section.
 ---@param line string
 ---@param open integer opening quote position
@@ -175,7 +128,7 @@ local function is_dependency_key(line, open, close)
 	return false
 end
 
----@class ComposerScanState
+---@class url-open.parser.Composer.ScanState
 ---@field depth integer current JSON object nesting depth
 ---@field pending boolean waiting for a dependency object value
 ---@field section_depth integer|nil active dependency object depth
@@ -187,7 +140,7 @@ end
 --- root-level `require` and `require-dev` object properties.
 ---@param line string
 ---@param row integer zero-based row
----@param state ComposerScanState
+---@param state url-open.parser.Composer.ScanState
 ---@param ranges integer[] output interval array
 local function scan_json_line(line, row, state, ranges)
 	local index, len = 1, #line
@@ -196,7 +149,7 @@ local function scan_json_line(line, row, state, ranges)
 		local byte = str_byte(line, index)
 
 		if state.pending then
-			if is_json_space(byte) or byte == COLON then
+			if is_ascii_space(byte) or byte == COLON then
 				index = index + 1
 
 			elseif byte == OPEN_BRACE and state.depth == 1 then
@@ -212,7 +165,7 @@ local function scan_json_line(line, row, state, ranges)
 			end
 
 		elseif byte == DOUBLE_QUOTE then
-			local close = json_string_end(line, index)
+			local close = shared.find_quote_end(line, index, BACKSLASH)
 
 			if not close then
 				-- Invalid or multiline JSON string; do not interpret
@@ -221,7 +174,7 @@ local function scan_json_line(line, row, state, ranges)
 			end
 
 			if state.depth == 1 then
-				local after = skip_json_space(line, close + 1)
+				local after = skip_space(line, close + 1)
 
 				if str_byte(line, after) == COLON then
 					state.pending = is_dependency_key(line, index, close)
@@ -270,7 +223,7 @@ local function build_dependency_ranges(bufnr)
 	local lines = api.nvim_buf_get_lines(bufnr, 0, -1, false)
 	local ranges = {}
 
-	---@type ComposerScanState
+	---@type url-open.parser.Composer.ScanState
 	local state = {
 		depth = 0,
 		pending = false,
@@ -324,30 +277,6 @@ local function dependency_ranges(bufnr)
 	return buffer_scan(bufnr, build_dependency_ranges)
 end
 
---- Check whether a zero-based row belongs to a dependency section.
----@param ranges integer[]
----@param row integer
----@return boolean
-local function is_dependency_row(ranges, row)
-	local low, high = 1, #ranges / 2
-
-	while low <= high do
-		local mid = floor((low + high) / 2)
-		local first = ranges[mid * 2 - 1]
-		local last = ranges[mid * 2]
-
-		if row < first then
-			high = mid - 1
-		elseif row >= last then
-			low = mid + 1
-		else
-			return true
-		end
-	end
-
-	return false
-end
-
 -- ============================================================================
 -- Parser
 -- ============================================================================
@@ -365,7 +294,7 @@ return {
 		-- Only direct entries in root require/require-dev sections are linked.
 		local ranges = dependency_ranges(bufnr)
 
-		if not is_dependency_row(ranges, row) then
+		if not shared.row_in_ranges(ranges, row) then
 			return nil
 		end
 

@@ -1,12 +1,14 @@
 --- Java dependencies in Maven POM XML files.
 
 local api = vim.api
-local str_find, str_match = string.find, string.match
+local str_find = string.find
 
 local create_buffer_scan = require("url-open.parsers.shared.util").create_buffer_scan
 local dependency_url = require("url-open.parsers.jvm.shared.dependency_url")
 
 local scan_maven_groups = create_buffer_scan()
+
+local MAX_GROUP_LOOKBACK_ROWS = 12
 
 local GROUP_PATTERN = "<groupId%s*>%s*([%w][%w%.%-_]*)%s*</groupId%s*>"
 local ARTIFACT_PATTERN = "<artifactId%s*>%s*()([%w][%w%.%-_]*)%s*</artifactId%s*>"
@@ -28,7 +30,7 @@ local function build_maven_groups(bufnr)
 		local row = index - 1
 		local line = lines[index]
 
-		if group_row and row - group_row > 12 then
+		if group_row and row - group_row > MAX_GROUP_LOOKBACK_ROWS then
 			previous_group = nil
 			group_row = nil
 		end

@@ -17,13 +17,20 @@
 
 local str_byte, str_find, str_sub = string.byte, string.find, string.sub
 
+local shared = require("url-open.parsers.shared.util")
+local is_ascii_lower_alnum = shared.is_ascii_lower_alnum
+local is_ascii_alpha = shared.is_ascii_alpha
+local is_ascii_alnum = shared.is_ascii_alnum
+local is_horizontal_space = shared.is_horizontal_space
+
 local DOCKER_USER_URL = "https://hub.docker.com/r/"
 local DOCKER_IMAGE_URL = "https://hub.docker.com/_/"
 
 local MAX_NAME_LEN = 255
 local MAX_TAG_LEN = 128
+local MIN_DIGEST_HEX_LEN = 32
 
-local DOT, UNDERSCORE, HYPHEN = 46, 95, 45
+local PLUS, HYPHEN, DOT, UNDERSCORE = 43, 45, 46, 95
 
 -- Dockerfile instructions are case-insensitive.
 -- Captures:
@@ -37,20 +44,6 @@ local PLATFORM_PATTERN =
 -- Validation
 -- ============================================================================
 
----@param byte integer|nil
----@return boolean
-local function is_lower_alnum(byte)
-	return byte ~= nil
-		and ((byte >= 97 and byte <= 122) or (byte >= 48 and byte <= 57))
-end
-
----@param byte integer|nil
----@return boolean
-local function is_ascii_alpha(byte)
-	return byte ~= nil
-		and ((byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122))
-end
-
 --- Validate a Docker repository name component.
 ---
 --- Supports Docker's separators:
@@ -63,8 +56,8 @@ local function is_valid_component(value)
 	local len = #value
 
 	if len == 0
-		or not is_lower_alnum(str_byte(value, 1))
-		or not is_lower_alnum(str_byte(value, len))
+		or not is_ascii_lower_alnum(str_byte(value, 1))
+		or not is_ascii_lower_alnum(str_byte(value, len))
 	then
 		return false
 	end
@@ -74,13 +67,13 @@ local function is_valid_component(value)
 	while index <= len do
 		local byte = str_byte(value, index)
 
-		if is_lower_alnum(byte) then
+		if is_ascii_lower_alnum(byte) then
 			index = index + 1
 
 		elseif byte == DOT then
 			index = index + 1
 
-			if not is_lower_alnum(str_byte(value, index)) then
+			if not is_ascii_lower_alnum(str_byte(value, index)) then
 				return false
 			end
 
@@ -91,7 +84,7 @@ local function is_valid_component(value)
 				index = index + 1
 			end
 
-			if not is_lower_alnum(str_byte(value, index)) then
+			if not is_ascii_lower_alnum(str_byte(value, index)) then
 				return false
 			end
 
@@ -100,7 +93,7 @@ local function is_valid_component(value)
 				index = index + 1
 			until str_byte(value, index) ~= HYPHEN
 
-			if not is_lower_alnum(str_byte(value, index)) then
+			if not is_ascii_lower_alnum(str_byte(value, index)) then
 				return false
 			end
 
@@ -135,9 +128,9 @@ local function is_valid_digest_algorithm(algorithm)
 	while index <= len do
 		local byte = str_byte(algorithm, index)
 
-		if is_ascii_alpha(byte) or (byte >= 48 and byte <= 57) then
+		if is_ascii_alnum(byte) then
 			index = index + 1
-		elseif byte == HYPHEN or byte == UNDERSCORE or byte == DOT or byte == 43 then
+		elseif byte == HYPHEN or byte == UNDERSCORE or byte == DOT or byte == PLUS then
 			index = index + 1
 
 			if not is_ascii_alpha(str_byte(algorithm, index)) then
@@ -164,7 +157,7 @@ local function is_valid_digest(digest)
 	local encoded = str_sub(digest, colon + 1)
 
 	return is_valid_digest_algorithm(algorithm)
-		and #encoded >= 32
+		and #encoded >= MIN_DIGEST_HEX_LEN
 		and #encoded % 2 == 0
 		and str_find(encoded, "^[%x]+$") ~= nil
 end
@@ -307,7 +300,7 @@ return {
 		-- Do not accept partial tokens such as `alpine#invalid`.
 		local next_byte = str_byte(line, match.col_end + 1)
 
-		if next_byte and next_byte ~= 32 and next_byte ~= 9 then
+		if next_byte and not is_horizontal_space(next_byte) then
 			return nil
 		end
 

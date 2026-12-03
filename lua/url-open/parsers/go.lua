@@ -13,10 +13,11 @@
 
 local api = vim.api
 
-local floor = math.floor
 local str_byte, str_find = string.byte, string.find
 
-local buffer_scan = require("url-open.parsers.shared.util").create_buffer_scan()
+local shared = require("url-open.parsers.shared.util")
+local buffer_scan = shared.create_buffer_scan()
+local is_ascii_space = shared.is_ascii_space
 
 local GO_URL = "https://pkg.go.dev/"
 
@@ -137,32 +138,6 @@ local function require_ranges(bufnr)
 	return buffer_scan(bufnr, build_require_ranges)
 end
 
---- Check whether a zero-based row belongs to a require block.
----
---- Binary search avoids allocating a boolean entry for every row.
----@param ranges integer[]
----@param row integer
----@return boolean
-local function is_require_row(ranges, row)
-	local low, high = 1, #ranges / 2
-
-	while low <= high do
-		local mid = floor((low + high) / 2)
-		local first = ranges[mid * 2 - 1]
-		local last = ranges[mid * 2]
-
-		if row < first then
-			high = mid - 1
-		elseif row >= last then
-			low = mid + 1
-		else
-			return true
-		end
-	end
-
-	return false
-end
-
 -- ============================================================================
 -- Dependency matching
 -- ============================================================================
@@ -184,9 +159,7 @@ local function match_dependency(line, pattern)
 
 	local next_byte = str_byte(line, finish + 1)
 
-	if next_byte and next_byte ~= 32
-		and (next_byte < 9 or next_byte > 13)
-	then
+	if next_byte and not is_ascii_space(next_byte) then
 		return nil
 	end
 
@@ -236,7 +209,7 @@ return {
 		-- Only entries inside a require block represent dependencies.
 		local ranges = require_ranges(bufnr)
 
-		if not is_require_row(ranges, row) then
+		if not shared.row_in_ranges(ranges, row) then
 			return nil
 		end
 

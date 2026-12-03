@@ -12,27 +12,39 @@
 ---   * [dependencies.crate]
 ---   * [dev-dependencies.crate]
 ---   * [build-dependencies.crate]
----   * [target.'cfg(...)'.dependencies.crate]
 ---   * [workspace.dependencies.crate]
+---   * [target.'cfg(...)'.dependencies.crate]
 ---
---- Dependency names are linked to crates.io.
+--- Bare, quoted, and dotted TOML dependency keys are supported.
+--- Workspace inheritance keys such as `crate.workspace = true` are supported.
+---
 --- Dependency aliases using `package = "..."` are not resolved to their
 --- original package names; the declared dependency key is used instead.
 ---
---- Only ASCII crate names accepted by crates.io are recognized.
+--- Only crate names matching the basic ASCII naming constraints are recognized.
 
 local api = vim.api
 
-local floor = math.floor
-local str_find, str_match, str_sub = string.find, string.match, string.sub
+local str_byte, str_sub = string.byte, string.sub
 
-local buffer_scan = require("url-open.parsers.shared.util").create_buffer_scan()
+local shared = require("url-open.parsers.shared.util")
+local is_ascii_alpha = shared.is_ascii_alpha
+local is_ascii_alnum = shared.is_ascii_alnum
+local skip_space = shared.skip_horizontal_space
+local find_quote_end = shared.find_quote_end
+local row_in_ranges = shared.row_in_ranges
+local buffer_scan = shared.create_buffer_scan()
 
 local CRATE_URL = "https://crates.io/crates/"
 local MAX_CRATE_NAME_LEN = 64
 
-local KEY_PATTERN = "^%s*()([A-Za-z][A-Za-z0-9_%-]*)%s*="
-local SECTION_PATTERN = "^%s*%[()([^%]]+)%]"
+-- TOML syntax bytes.
+local DOUBLE_QUOTE, SINGLE_QUOTE = 34, 39
+local HASH, HYPHEN = 35, 45
+local DOT, EQUAL = 46, 61
+local BACKSLASH = 92
+local OPEN_BRACKET, CLOSE_BRACKET = 91, 93
+local UNDERSCORE = 95
 
 ---@type table<string, true>
 local DEPENDENCY_SECTIONS = {
@@ -41,57 +53,328 @@ local DEPENDENCY_SECTIONS = {
 	["build-dependencies"] = true,
 }
 
---- Whether a section is a Cargo dependency table.
----
---- Recognizes root dependency tables, workspace dependencies,
---- and target-qualified dependency tables.
----@param section string
+-- ============================================================================
+-- TOML key parsing
+-- ============================================================================
+
+--- Whether a byte is allowed in a bare TOML key.
+---@param byte integer|nil
 ---@return boolean
-local function is_dependency_section(section)
-	if DEPENDENCY_SECTIONS[section] or section == "workspace.dependencies" then
-		return true
+local function is_bare_key_byte(byte)
+	return is_ascii_alnum(byte)
+		or byte == HYPHEN
+		or byte == UNDERSCORE
+end
+
+--- Find the end of a TOML quoted key.
+--- Only basic (double-quoted) strings support backslash escapes;
+--- literal (single-quoted) strings do not.
+---@param text string
+---@param open integer 1-based opening quote position
+---@return integer|nil close
+---@return integer|nil next_pos
+local function find_toml_quote_end(text, open)
+	local escape = str_byte(text, open) == DOUBLE_QUOTE and BACKSLASH or nil
+
+	return find_quote_end(text, open, escape)
+end
+
+--- Parse one bare or quoted TOML key component.
+---
+--- The returned start position points to the key content, excluding quotes.
+--- Quoted key escapes are skipped when locating the closing quote. Their
+--- contents are intentionally not decoded.
+---
+---@param text string
+---@param pos integer
+---@return string|nil key
+---@return integer|nil key_start
+---@return integer|nil next_pos
+local function parse_key_component(text, pos)
+	local quote = str_byte(text, pos)
+
+	if quote == DOUBLE_QUOTE or quote == SINGLE_QUOTE then
+		local close, next_pos = find_toml_quote_end(text, pos)
+
+		if not close then
+			return nil
+		end
+
+		return str_sub(text, pos + 1, close - 1), pos + 1, next_pos
 	end
 
-	local name = str_match(section, "%.([%w_%-]+)$")
+	local start = pos
 
-	if not name or not DEPENDENCY_SECTIONS[name] then
+	while is_bare_key_byte(str_byte(text, pos)) do
+		pos = pos + 1
+	end
+
+	if pos == start then
+		return nil
+	end
+
+	return str_sub(text, start, pos - 1), start, pos
+end
+
+--- Parse a dotted TOML key path.
+---
+--- With `assignment`, the path must end at an equals sign.
+--- Otherwise, the path must consume the entire string except whitespace.
+---
+--- Returns the decoded-as-written key components and their content positions.
+--- Quoted key escapes are preserved rather than decoded.
+---
+---@param text string
+---@param assignment? boolean
+---@return string[]|nil keys
+---@return integer[]|nil starts
+local function parse_key_path(text, assignment)
+	local keys, starts = {}, {}
+	local pos = skip_space(text, 1)
+	local len = #text
+
+	while true do
+		local key, key_start, next_pos = parse_key_component(text, pos)
+
+		if not key then
+			return nil
+		end
+
+		keys[#keys + 1] = key
+		starts[#starts + 1] = key_start
+
+		pos = skip_space(text, next_pos)
+
+		local byte = str_byte(text, pos)
+
+		if byte == DOT then
+			pos = skip_space(text, pos + 1)
+		elseif assignment and byte == EQUAL then
+			return keys, starts
+		elseif not assignment and pos > len then
+			return keys, starts
+		else
+			return nil
+		end
+	end
+end
+
+--- Parse a TOML table or array-of-tables header.
+---
+--- Handles quoted keys and closing brackets inside quoted components.
+--- Returns the parsed path, the absolute position immediately after the
+--- opening bracket(s), whether the header is an array of tables, and the
+--- key content positions relative to `content_start`.
+---
+---@param line string
+---@return string[]|nil keys
+---@return integer|nil content_start
+---@return boolean|nil is_array
+---@return integer[]|nil starts 1-based positions inside the header content
+local function parse_table_header(line)
+	local pos = skip_space(line, 1)
+
+	if str_byte(line, pos) ~= OPEN_BRACKET then
+		return nil
+	end
+
+	local is_array = str_byte(line, pos + 1) == OPEN_BRACKET
+	local content_start = pos + (is_array and 2 or 1)
+	local index = content_start
+	local len = #line
+	local close_pos
+
+	while index <= len do
+		local byte = str_byte(line, index)
+
+		if byte == DOUBLE_QUOTE or byte == SINGLE_QUOTE then
+			local close, next_pos = find_toml_quote_end(line, index)
+
+			if not close then
+				return nil
+			end
+
+			index = next_pos
+		elseif byte == CLOSE_BRACKET then
+			if is_array then
+				if str_byte(line, index + 1) ~= CLOSE_BRACKET then
+					return nil
+				end
+
+				close_pos = index
+				index = index + 2
+			else
+				close_pos = index
+				index = index + 1
+			end
+
+			break
+		else
+			index = index + 1
+		end
+	end
+
+	if not close_pos then
+		return nil
+	end
+
+	-- Only whitespace and an optional comment may follow the header.
+	index = skip_space(line, index)
+
+	local trailing = str_byte(line, index)
+
+	if trailing ~= nil and trailing ~= HASH then
+		return nil
+	end
+
+	local keys, starts = parse_key_path(
+		str_sub(line, content_start, close_pos - 1)
+	)
+
+	if not keys then
+		return nil
+	end
+
+	return keys, content_start, is_array, starts
+end
+
+-- ============================================================================
+-- Cargo section recognition
+-- ============================================================================
+
+--- Whether a TOML table path is a Cargo dependency table.
+---
+--- Accepted structures:
+---   dependencies
+---   workspace.dependencies
+---   target.<selector>.dependencies
+---
+---@param keys string[]
+---@param count integer
+---@return boolean
+local function is_dependency_table(keys, count)
+	if count == 1 then
+		return DEPENDENCY_SECTIONS[keys[1]] == true
+	end
+
+	if count == 2 then
+		return keys[1] == "workspace"
+			and keys[2] == "dependencies"
+	end
+
+	return count == 3
+		and keys[1] == "target"
+		and keys[2] ~= ""
+		and DEPENDENCY_SECTIONS[keys[3]] == true
+end
+
+--- Whether a name matches the basic ASCII crate-name constraints.
+---@param name string
+---@return boolean
+local function is_crate_name(name)
+	local len = #name
+
+	if len == 0 or len > MAX_CRATE_NAME_LEN then
 		return false
 	end
 
-	local prefix_len = #section - #name - 1
+	if not is_ascii_alpha(str_byte(name, 1)) then
+		return false
+	end
 
-	-- Target selectors can contain dots and quoted cfg expressions.
-	return prefix_len > 7 and str_sub(section, 1, 7) == "target."
+	for index = 2, len do
+		if not is_bare_key_byte(str_byte(name, index)) then
+			return false
+		end
+	end
+
+	return true
 end
 
---- Extract a dependency name from a detailed dependency table.
+--- Extract the crate name from a detailed dependency table header.
 ---
 --- For example:
 ---   [dependencies.serde]
+---   [dependencies."serde"]
 ---   [target.'cfg(unix)'.dependencies.serde]
 ---
----@param section string
+---@param keys string[]
+---@param starts integer[]
 ---@return string|nil name
----@return integer|nil name_start 1-based byte offset inside section
-local function dependency_table_name(section)
-	local first, _, name = str_find(section, "([A-Za-z][A-Za-z0-9_%-]*)$")
+---@return integer|nil name_start position inside the header content
+local function dependency_table_name(keys, starts)
+	local count = #keys
 
-	if not first or #name > MAX_CRATE_NAME_LEN then
+	if count < 2 or not is_dependency_table(keys, count - 1) then
 		return nil
 	end
 
-	local prefix = str_sub(section, 1, first - 2)
+	local name = keys[count]
 
-	if not is_dependency_section(prefix) then
+	if not is_crate_name(name) then
 		return nil
 	end
 
-	return name, first
+	return name, starts[count]
 end
 
---- Build flat, sorted, half-open dependency-section ranges.
+-- ============================================================================
+-- Dependency declaration parsing
+-- ============================================================================
+
+--- Parse the first crate key from a dependency assignment.
 ---
---- A section remains active until the next section header.
+--- Supports:
+---   serde = "1"
+---   "serde" = "1"
+---   serde.workspace = true
+---   serde.version = "1"
+---   serde . workspace = true
+---
+--- Only the first key component is used as the dependency name.
+---
+---@param line string
+---@return string|nil name
+---@return integer|nil name_start 1-based byte position
+local function parse_dependency_key(line)
+	local pos = skip_space(line, 1)
+	local name, name_start, next_pos = parse_key_component(line, pos)
+
+	if not name or not is_crate_name(name) then
+		return nil
+	end
+
+	pos = skip_space(line, next_pos)
+
+	-- Consume any additional dotted key components.
+	while str_byte(line, pos) == DOT do
+		pos = skip_space(line, pos + 1)
+
+		local component, _, after = parse_key_component(line, pos)
+
+		if not component then
+			return nil
+		end
+
+		pos = skip_space(line, after)
+	end
+
+	-- The complete dotted key must be followed by an assignment.
+	if str_byte(line, pos) ~= EQUAL then
+		return nil
+	end
+
+	return name, name_start
+end
+
+-- ============================================================================
+-- Dependency-section ranges
+-- ============================================================================
+
+--- Build sorted, half-open ranges for direct dependency declarations.
+---
+--- A dependency section remains active until another table header appears.
+--- Detailed dependency tables and array-of-tables headers are not included.
 --- Called only when the buffer's changedtick invalidates the cache.
 ---
 ---@param bufnr integer
@@ -100,34 +383,28 @@ local function build_dependency_ranges(bufnr)
 	local lines = api.nvim_buf_get_lines(bufnr, 0, -1, false)
 	local ranges = {}
 
-	local in_deps = false
+	local in_dependencies = false
 	local first_row = 0
 
 	for index = 1, #lines do
-		local line = lines[index]
+		local keys, _, is_array = parse_table_header(lines[index])
 
-		-- Avoid running the section pattern on ordinary lines.
-		if str_find(line, "[", 1, true) then
-			local _, section = str_match(line, SECTION_PATTERN)
+		if keys then
+			local next_in_dependencies = not is_array
+				and is_dependency_table(keys, #keys)
 
-			if section then
-				local next_in_deps = is_dependency_section(section)
-
-				if in_deps and not next_in_deps then
-					ranges[#ranges + 1] = first_row
-					ranges[#ranges + 1] = index - 1
-
-				elseif not in_deps and next_in_deps then
-					first_row = index - 1
-				end
-
-				in_deps = next_in_deps
+			if in_dependencies and not next_in_dependencies then
+				ranges[#ranges + 1] = first_row
+				ranges[#ranges + 1] = index - 1
+			elseif not in_dependencies and next_in_dependencies then
+				first_row = index - 1
 			end
+
+			in_dependencies = next_in_dependencies
 		end
 	end
 
-	-- Close the final dependency section at the end of the buffer.
-	if in_deps then
+	if in_dependencies then
 		ranges[#ranges + 1] = first_row
 		ranges[#ranges + 1] = #lines
 	end
@@ -137,39 +414,17 @@ end
 
 --- Retrieve cached dependency-section ranges.
 ---
---- The build callback is defined once instead of allocating a new closure
---- on every parsed line.
+--- The builder is stable and defined once, so cache hits do not allocate
+--- a new closure.
 ---@param bufnr integer
 ---@return integer[] ranges
 local function dependency_ranges(bufnr)
 	return buffer_scan(bufnr, build_dependency_ranges)
 end
 
---- Check whether a zero-based row belongs to a dependency section.
----
---- Ranges are sorted, non-overlapping, and half-open.
----@param ranges integer[]
----@param row integer
----@return boolean
-local function is_dependency_row(ranges, row)
-	local low, high = 1, #ranges / 2
-
-	while low <= high do
-		local mid = floor((low + high) / 2)
-		local first = ranges[mid * 2 - 1]
-		local last = ranges[mid * 2]
-
-		if row < first then
-			high = mid - 1
-		elseif row >= last then
-			low = mid + 1
-		else
-			return true
-		end
-	end
-
-	return false
-end
+-- ============================================================================
+-- Link creation
+-- ============================================================================
 
 ---@param col integer 0-based column
 ---@param name string crate name
@@ -182,40 +437,44 @@ local function make_link(col, name)
 	}
 end
 
+-- ============================================================================
+-- Parser
+-- ============================================================================
+
 --- @type url-open.Parser
 return {
 	parse = function(_, line, bufnr, row)
-		-- Detailed dependency tables store the crate name in their header.
-		if str_find(line, "[", 1, true) then
-			local section_pos, section = str_match(line, SECTION_PATTERN)
+		-- Detailed dependency tables declare the crate name in the header.
+		local keys, content_start, is_array, starts = parse_table_header(line)
 
-			if section then
-				local name, name_start = dependency_table_name(section)
+		if keys then
+			if not is_array then
+				local name, name_start = dependency_table_name(keys, starts)
 
 				if name then
 					return {
-						make_link(section_pos + name_start - 2, name),
+						make_link(content_start + name_start - 2, name),
 					}
 				end
 			end
-		end
 
-		-- Most lines are not dependency declarations.
-		local col, name = str_match(line, KEY_PATTERN)
-
-		if not col or #name > MAX_CRATE_NAME_LEN then
 			return nil
 		end
 
-		-- Only keys inside recognized dependency sections are crate names.
-		local ranges = dependency_ranges(bufnr)
+		-- Most lines are not dependency assignments.
+		local name, name_start = parse_dependency_key(line)
 
-		if not is_dependency_row(ranges, row) then
+		if not name then
+			return nil
+		end
+
+		-- Only declarations inside recognized dependency sections are crates.
+		if not row_in_ranges(dependency_ranges(bufnr), row) then
 			return nil
 		end
 
 		return {
-			make_link(col - 1, name),
+			make_link(name_start - 1, name),
 		}
 	end,
 }

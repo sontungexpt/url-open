@@ -4,14 +4,16 @@ local api = vim.api
 local str_byte, str_sub = string.byte, string.sub
 local str_find, str_match = string.find, string.match
 
-local buffer_scan = require("url-open.parsers.shared.util").create_buffer_scan()
+local shared = require("url-open.parsers.shared.util")
+local buffer_scan = shared.create_buffer_scan()
+local is_ascii_space = shared.is_ascii_space
+local skip_space = shared.skip_space
 
 local NPM_URL = "https://www.npmjs.com/package/"
 
 local DOUBLE_QUOTE, BACKSLASH = 34, 92
 local OPEN_BRACE, CLOSE_BRACE = 123, 125
 local COLON = 58
-local SPACE, TAB, CR = 32, 9, 13
 
 local DEPENDENCY_SECTIONS = {
 	dependencies = true,
@@ -22,49 +24,6 @@ local DEPENDENCY_SECTIONS = {
 }
 
 local PACKAGE_PATTERN = "^[%w@%-%._/]+$"
-
---- Skip JSON whitespace.
----@param line string
----@param pos integer
----@return integer
-local function skip_space(line, pos)
-	while true do
-		local byte = str_byte(line, pos)
-
-		if byte ~= SPACE and byte ~= TAB and byte ~= CR then
-			break
-		end
-
-		pos = pos + 1
-	end
-
-	return pos
-end
-
---- Find the closing quote of a JSON string.
----
---- Escaped quotes and backslashes are skipped without interpreting them
---- as string delimiters.
----@param line string
----@param open integer
----@return integer|nil close
----@return integer|nil next_pos
-local function find_string_end(line, open)
-	local pos = open + 1
-	local len = #line
-
-	while pos <= len do
-		local byte = str_byte(line, pos)
-
-		if byte == BACKSLASH then
-			pos = pos + 2
-		elseif byte == DOUBLE_QUOTE then
-			return pos, pos + 1
-		else
-			pos = pos + 1
-		end
-	end
-end
 
 --- Whether a JSON property name is a plausible npm package name.
 ---@param name string
@@ -120,7 +79,7 @@ local function build_dependency_links(bufnr)
 			-- A dependency section can start after its root-level key and
 			-- colon, including when the opening brace is on the next line.
 			if pending_section then
-				if byte == SPACE or byte == TAB or byte == CR or byte == COLON then
+				if is_ascii_space(byte) or byte == COLON then
 					pos = pos + 1
 
 				elseif byte == OPEN_BRACE then
@@ -135,7 +94,7 @@ local function build_dependency_links(bufnr)
 				end
 
 			elseif byte == DOUBLE_QUOTE then
-				local close, next_pos = find_string_end(line, pos)
+				local close, next_pos = shared.find_quote_end(line, pos, BACKSLASH)
 				if not close then break end
 
 				-- Only JSON strings followed by a colon are property keys.

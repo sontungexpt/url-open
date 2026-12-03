@@ -42,6 +42,10 @@ local GITHUB_URL = "https://github.com/"
 local MAX_OWNER_LEN = 39
 local MAX_REPO_LEN = 100
 
+local HYPHEN = 45
+local GIT_SUFFIX = ".git"
+local WIKI_SUFFIX = ".wiki"
+
 local type = type
 local str_byte, str_find, str_sub = string.byte, string.find, string.sub
 local str_lower = string.lower
@@ -79,7 +83,7 @@ local function is_valid_owner(owner)
 		return false
 	end
 
-	if str_byte(owner, 1) == 45 or str_byte(owner, len) == 45 then
+	if str_byte(owner, 1) == HYPHEN or str_byte(owner, len) == HYPHEN then
 		return false
 	end
 
@@ -94,8 +98,8 @@ end
 --- @param repo string
 --- @return string
 local function strip_git_suffix(repo)
-	if #repo >= 4 and str_sub(repo, -4) == ".git" then
-		return str_sub(repo, 1, -5)
+	if #repo >= #GIT_SUFFIX and str_sub(repo, -#GIT_SUFFIX) == GIT_SUFFIX then
+		return str_sub(repo, 1, #repo - #GIT_SUFFIX)
 	end
 
 	return repo
@@ -124,8 +128,8 @@ local function is_valid_repo(repo)
 
 	-- `.wiki` is reserved for the repository wiki.
 	-- A second `.git` suffix cannot represent a valid repository name.
-	return str_sub(lower, -5) ~= ".wiki"
-		and str_sub(lower, -4) ~= ".git"
+	return str_sub(lower, -#WIKI_SUFFIX) ~= WIKI_SUFFIX
+		and str_sub(lower, -#GIT_SUFFIX) ~= GIT_SUFFIX
 end
 
 ---@type url-open.Parser

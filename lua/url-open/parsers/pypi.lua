@@ -15,10 +15,8 @@ local QUOTED_PATTERN = "[\"']()([%w][%w%-_%.]*)[~<>=!;%[@%s\"]"
 local SECTION_PATTERN = "^%s*%[([^%]]+)%]"
 local ARRAY_PATTERN = "dependencies%s*=%s*%["
 
-local QUOTE_DOUBLE = 34
-local QUOTE_SINGLE = 39
-local LBRACKET = 91
-local RBRACKET = 93
+local DOUBLE_QUOTE, SINGLE_QUOTE = 34, 39
+local LBRACKET, RBRACKET = 91, 93
 
 local SKIP = {
 	python = true,
@@ -26,6 +24,10 @@ local SKIP = {
 	python_version = true,
 	Python_version = true,
 }
+
+---@class url-open.parser.Pypi.DependencyState
+---@field sections table<integer, string|nil>
+---@field arrays table<integer, true>
 
 --- @param value string
 --- @param suffix string
@@ -52,7 +54,7 @@ end
 --- earlier rows, so the row is stamped before its own text is processed.
 ---
 --- @param bufnr integer
---- @return { sections: table<integer, string|nil>, arrays: table<integer, true> }
+--- @return url-open.parser.Pypi.DependencyState
 local function dependency_state(bufnr)
 	return buffer_scan(bufnr, function()
 		local lines = api.nvim_buf_get_lines(bufnr, 0, -1, false)
@@ -74,21 +76,35 @@ local function dependency_state(bufnr)
 			end
 
 			if array_active then
-				local quote
-				for byte_index = 1, #line do
+				local len = #line
+				local byte_index = 1
+
+				while byte_index <= len do
 					local byte = str_byte(line, byte_index)
-					if quote then
-						if byte == quote then quote = nil end
-					elseif byte == QUOTE_DOUBLE or byte == QUOTE_SINGLE then
-						quote = byte
+
+					if byte == DOUBLE_QUOTE or byte == SINGLE_QUOTE then
+						local _, next_pos = shared.find_quote_end(line, byte_index)
+
+						if not next_pos then break end
+
+						byte_index = next_pos
+
 					elseif byte == LBRACKET then
 						depth = depth + 1
+						byte_index = byte_index + 1
+
 					elseif byte == RBRACKET then
 						depth = depth - 1
+
 						if depth <= 0 then
 							array_active = false
 							break
 						end
+
+						byte_index = byte_index + 1
+
+					else
+						byte_index = byte_index + 1
 					end
 				end
 			end

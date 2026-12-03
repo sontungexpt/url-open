@@ -6,8 +6,13 @@ local str_byte, str_find = string.byte, string.find
 local str_sub, str_gsub = string.sub, string.gsub
 local tbl_concat = table.concat
 
-local buffer_scan = require("url-open.parsers.shared.util").create_buffer_scan()
-local trim_punctuation = require("url-open.parsers.shared.util").trim_trailing_punctuation
+local shared = require("url-open.parsers.shared.util")
+local buffer_scan = shared.create_buffer_scan()
+local trim_trailing_punctuation = shared.trim_trailing_punctuation
+local is_ascii_alnum = shared.is_ascii_alnum
+local is_ascii_identifier_byte = shared.is_ascii_identifier_byte
+local is_ascii_space = shared.is_ascii_space
+local skip_space = shared.skip_space
 
 -- ============================================================================
 -- Constants
@@ -24,12 +29,17 @@ local SOURCEHUT_HOST = "git.sr.ht"
 
 local NIXPKGS_URL = "https://search.nixos.org/packages?channel=unstable&show="
 
-local DOT, HYPHEN, UNDERSCORE = 46, 45, 95
+local AMPERSAND, COMMA = 38, 44
+local DOT, HYPHEN = 46, 45
 local COLON, DOUBLE_QUOTE, BACKSLASH = 58, 34, 92
+local OPEN_SQUARE = 91
+local OPEN_BRACE, CLOSE_BRACE = 123, 125
+local TILDE = 126
 
 local MAX_OWNER_LEN = 39
 local MAX_REPO_LEN = 100
 local MAX_HOST_LEN = 253
+local MAX_HOST_LABEL_LEN = 63
 
 -- JSON object-key identifiers.
 local KEY_NODES = 1
@@ -60,24 +70,6 @@ local NIXPKGS_PATTERN =
 -- ============================================================================
 -- Validation
 -- ============================================================================
-
----@param byte integer|nil
----@return boolean
-local function is_ascii_alnum(byte)
-	return byte ~= nil
-		and ((byte >= 48 and byte <= 57)
-			or (byte >= 65 and byte <= 90)
-			or (byte >= 97 and byte <= 122))
-end
-
----@param byte integer|nil
----@return boolean
-local function is_repo_char(byte)
-	return is_ascii_alnum(byte)
-		or byte == DOT
-		or byte == HYPHEN
-		or byte == UNDERSCORE
-end
 
 --- Validate GitHub username or organization naming rules.
 ---@param owner string
@@ -130,7 +122,7 @@ local function is_valid_component(value, max_len)
 	for index = 1, len do
 		local byte = str_byte(value, index)
 
-		if not is_repo_char(byte) then
+		if not is_ascii_identifier_byte(byte) then
 			return false
 		end
 
@@ -160,7 +152,7 @@ local function is_valid_host(host)
 		if byte == DOT then
 			local label_len = index - label_start
 
-			if label_len == 0 or label_len > 63
+			if label_len == 0 or label_len > MAX_HOST_LABEL_LEN
 				or not is_ascii_alnum(str_byte(host, label_start))
 				or not is_ascii_alnum(str_byte(host, index - 1))
 			then
@@ -250,7 +242,7 @@ local function reference_host(line, match, default)
 
 	local next_byte = str_byte(tail, finish + 1)
 
-	if next_byte and next_byte ~= 38 then
+	if next_byte and next_byte ~= AMPERSAND then
 		return nil
 	end
 
@@ -261,30 +253,17 @@ end
 -- flake.lock JSON scanning
 -- ============================================================================
 
---- Find the closing quote of a JSON string.
----
---- Escaped quotes are skipped. JSON strings cannot contain raw newlines.
----@param text string
----@param open integer
----@return integer|nil
-local function json_string_end(text, open)
-	local index = open + 1
-	local len = #text
-
-	while index <= len do
-		local byte = str_byte(text, index)
-
-		if byte == DOUBLE_QUOTE then
-			return index
-		end
-
-		if byte == BACKSLASH then
-			index = index + 2
-		else
-			index = index + 1
-		end
-	end
-end
+---@class url-open.parser.Nix.LockFrame
+---@field nodes boolean
+---@field node boolean
+---@field collect boolean
+---@field key? integer
+---@field type? string
+---@field owner? string
+---@field repo? string
+---@field repo_row? integer
+---@field repo_col? integer
+---@field host? string
 
 ---@param text string
 ---@param first integer
@@ -300,7 +279,7 @@ end
 ---@param text string
 ---@param first integer
 ---@param last integer
----@param frame table
+---@param frame url-open.parser.Nix.LockFrame
 ---@param depth integer
 ---@return integer|nil
 local function json_key_kind(text, first, last, frame, depth)
@@ -336,7 +315,7 @@ local function json_key_kind(text, first, last, frame, depth)
 end
 
 ---@param links table<integer, url-open.Link[]>
----@param frame table
+---@param frame url-open.parser.Nix.LockFrame
 local function add_lock_link(links, frame)
 	if frame.type ~= "github"
 		or type(frame.owner) ~= "string"
@@ -389,6 +368,7 @@ local function build_lock_links(bufnr)
 	---@type table<integer, url-open.Link[]>
 	local links = {}
 
+	---@type url-open.parser.Nix.LockFrame[]
 	local stack = {}
 	local depth = 0
 
@@ -408,26 +388,14 @@ local function build_lock_links(bufnr)
 		local byte = str_byte(text, index)
 
 		if byte == DOUBLE_QUOTE then
-			local close = json_string_end(text, index)
+			local close = shared.find_quote_end(text, index, BACKSLASH)
 
 			if not close then
 				break
 			end
 
 			-- Determine whether the string is an object key or value.
-			local after = close + 1
-
-			while true do
-				local next_byte = str_byte(text, after)
-
-				if next_byte == 32 or next_byte == 9
-					or next_byte == 10 or next_byte == 13
-				then
-					after = after + 1
-				else
-					break
-				end
-			end
+			local after = skip_space(text, close + 1)
 
 			local frame = stack[depth]
 
@@ -466,7 +434,7 @@ local function build_lock_links(bufnr)
 
 			index = close + 1
 
-		elseif byte == 123 then -- {
+		elseif byte == OPEN_BRACE then
 			local parent = stack[depth]
 			local key = parent and parent.key
 
@@ -476,6 +444,7 @@ local function build_lock_links(bufnr)
 
 			local child_depth = depth + 1
 
+			---@type url-open.parser.Nix.LockFrame
 			stack[child_depth] = {
 				-- The root's `nodes` object contains node objects.
 				nodes = depth == 1 and key == KEY_NODES,
@@ -493,7 +462,7 @@ local function build_lock_links(bufnr)
 			depth = child_depth
 			index = index + 1
 
-		elseif byte == 125 then -- }
+		elseif byte == CLOSE_BRACE then
 			local frame = stack[depth]
 
 			if frame and frame.collect then
@@ -504,7 +473,7 @@ local function build_lock_links(bufnr)
 			depth = depth - 1
 			index = index + 1
 
-		elseif byte == 91 then -- [
+		elseif byte == OPEN_SQUARE then
 			-- Arrays are not lock-node metadata objects.
 			local frame = stack[depth]
 
@@ -517,10 +486,7 @@ local function build_lock_links(bufnr)
 		else
 			-- Colons and commas preserve the pending key; primitive values
 			-- consume it. Whitespace is ignored.
-			if byte ~= 58 and byte ~= 44
-				and byte ~= 32 and byte ~= 9
-				and byte ~= 10 and byte ~= 13
-			then
+			if byte ~= COLON and byte ~= COMMA and not is_ascii_space(byte) then
 				local frame = stack[depth]
 
 				if frame then
@@ -575,7 +541,7 @@ return {
 			return nil
 		end
 
-		ref = trim_punctuation(ref)
+		ref = trim_trailing_punctuation(ref)
 
 		if ref == "" then
 			return nil
@@ -626,7 +592,7 @@ return {
 
 			local owner, repo = split_reference(ref)
 
-			if not host or not owner or str_byte(owner, 1) ~= 126 then
+			if not host or not owner or str_byte(owner, 1) ~= TILDE then
 				return nil
 			end
 
