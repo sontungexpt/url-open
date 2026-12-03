@@ -1,4 +1,5 @@
 {
+  "_invalid_fixture_metadata": "not a GitHub node",
   "nodes": {
     "nixpkgs": {
       "locked": { "owner": "NixOS", "repo": "nixpkgs", "type": "github" },

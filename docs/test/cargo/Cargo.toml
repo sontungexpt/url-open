@@ -1,7 +1,9 @@
+# INVALID / IGNORED CASE
 [package]
 name = "url-open-fixture"
 version = "0.1.0"
 
+# VALID CASES
 [dependencies]
 serde = "1.0"
 tokio = { version = "1", features = ["macros"] }

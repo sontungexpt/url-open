@@ -3,7 +3,9 @@
   <groupId>com.example</groupId>
   <artifactId>url-open-fixture</artifactId>
   <version>1.0.0</version>
+  <!-- INVALID / IGNORED CASE: this is not a dependency coordinate. -->
   <description>Non-coordinate XML text</description>
+  <!-- VALID CASES -->
   <dependencies>
     <dependency>
       <groupId>org.apache.commons</groupId>

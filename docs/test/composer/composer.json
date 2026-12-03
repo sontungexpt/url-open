@@ -1,4 +1,5 @@
 {
+  "_invalid_fixture_metadata": "not a package declaration",
   "description": "fixture metadata",
   "require": {
     "laravel/framework": "^11.0",

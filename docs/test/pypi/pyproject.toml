@@ -1,3 +1,4 @@
+# VALID CASES
 [project]
 name = "fixture-project"
 dependencies = [
@@ -7,3 +8,5 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest"]
+
+# INVALID / IGNORED CASE: project metadata is not a dependency.

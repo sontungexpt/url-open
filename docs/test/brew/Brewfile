@@ -1,4 +1,6 @@
+# INVALID / IGNORED CASE
 tap "homebrew/core"
+# VALID CASES
 brew "git"
 brew "ripgrep"
 cask "firefox"

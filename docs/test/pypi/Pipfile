@@ -1,8 +1,10 @@
+# INVALID / IGNORED CASE
 [[source]]
 url = "https://pypi.org/simple"
 verify_ssl = true
 
 [packages]
+# VALID CASES
 requests = "*"
 httpx = ">=0.27"
 

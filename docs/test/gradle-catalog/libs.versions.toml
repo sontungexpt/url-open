@@ -1,7 +1,9 @@
+# INVALID / IGNORED CASES: version declarations are not library coordinates.
 [versions]
 guava = "33.2.1-jre"
 kotlin = "2.0.0"
 
+# VALID CASES
 [libraries]
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
 direct = { module = "org.apache.commons:commons-lang3", version = "3.15.0" }

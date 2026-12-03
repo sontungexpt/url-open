@@ -1,5 +1,7 @@
+# INVALID / IGNORED CASE
 source "https://rubygems.org"
 
+# VALID CASES
 gem "rails", "~> 8.0"
 gem 'rspec'
 gem("rubocop", require: false)

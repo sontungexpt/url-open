@@ -1,8 +1,9 @@
+// VALID CASES
 dependencies {
     implementation "com.google.guava:guava:33.2.1-jre"
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.3'
     implementation "com.android.tools.build:gradle:8.5.0"
 }
 
-// Invalid: no group:artifact:version coordinate.
+// INVALID / IGNORED CASE
 def label = "not a coordinate"
