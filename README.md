@@ -205,16 +205,22 @@ require("url-open").setup({
             priority = 12,
         },
 
-        java = {
-            path = "url-open.parsers.java",
-            enabled = { "pom%.xml$", "build%.gradle$" },
+        maven = {
+            path = "url-open.parsers.jvm.maven",
+            enabled = "pom%.xml$",
             priority = 13,
         },
 
-        kotlin = {
-            path = "url-open.parsers.kotlin",
-            enabled = { "build%.gradle%.kts$", "%.gradle%.kts$" },
+        gradle = {
+            path = "url-open.parsers.jvm.gradle",
+            enabled = { "%.gradle$", "%.gradle%.kts$" },
             priority = 14,
+        },
+
+        gradle_catalog = {
+            path = "url-open.parsers.jvm.gradle-catalog",
+            enabled = "libs?%.versions?%.toml$",
+            priority = 15,
         },
 
         nix = {
@@ -295,8 +301,9 @@ separator to make it explicit.
 | `go` | `go.mod` | pkg.go.dev modules |
 | `composer` | `composer.json` | Packagist packages |
 | `nuget` | `*.csproj`, `*.fsproj`, `*.vbproj`, `packages.config` | NuGet packages |
-| `java` | `pom.xml`, `build.gradle` | Maven Central artifacts |
-| `kotlin` | `build.gradle.kts`, `*.gradle.kts`, `libs.versions.toml` / `lib.versions` | Maven Central / Google Maven / JitPack artifacts and Gradle plugin markers |
+| `maven` | `pom.xml` | Maven Central artifacts |
+| `gradle` | `*.gradle`, `*.gradle.kts` | Maven Central / Google Maven / JitPack artifacts |
+| `gradle_catalog` | `libs.versions.toml`, `lib.versions.toml`, `libs.version.toml`, `lib.version.toml` | Maven Central / Google Maven / JitPack artifacts and Gradle plugin markers |
 | `nix` | `*.nix`, `flake.lock` | GitHub/GitLab/SourceHut flake refs, `nixpkgs#package`, and `flake.lock` GitHub nodes |
 
 > The `github` parser only runs inside the Neovim config folder
