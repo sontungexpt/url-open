@@ -33,7 +33,8 @@
 
 --- A parser config entry, identified by its key in `parsers`.
 ---@alias url-open.ParserSpec.Priority number|fun(bufnr: integer): number|nil
----@alias url-open.ParserSpec.Enabled boolean|string|string[]|fun(bufnr: integer): boolean|nil
+---@alias url-open.ParserSpec.Enabled boolean|string|string[]|fun(bufnr: integer, bufname: string): boolean|nil
+---
 ---@class url-open.ParserSpec : url-open.Parser
 ---@field name?      string parser name; defaults to its key in `parsers`
 ---@field enabled?   url-open.ParserSpec.Enabled run only when true, when the buffer name matches a Lua pattern, or when the function returns true; absent means off

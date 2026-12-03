@@ -164,7 +164,7 @@ local function is_parser_enabled(setting, bufnr, bufname)
 
     local setting_type = type(setting)
     if setting_type == "function" then
-        return setting(bufnr) == true
+        return setting(bufnr, bufname) == true
     elseif setting_type == "string" then
         return str_find(bufname, setting) ~= nil
     elseif setting_type == "table" then

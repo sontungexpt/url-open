@@ -160,9 +160,7 @@ return {
 	parse = function(_, line, bufnr, row)
 		-- A package property must contain both a quoted key and a colon.
 		-- Avoid checking changedtick or building the index on unrelated rows.
-		if not str_find(line, '"', 1, true)
-			or not str_find(line, ":", 1, true)
-		then
+		if not str_find(line, '"%s*:') then
 			return nil
 		end
 

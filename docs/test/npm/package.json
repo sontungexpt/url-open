@@ -1,8 +1,8 @@
 {
   "name": "fixture-project",
   "dependencies": {
-    "react": "^18.0.0",
-    "@scope/package": "^1.2.3"
+    "@scope/package": "^1.2.3",
+    "react": "^18.0.0"
   },
   "devDependencies": {
     "typescript": "^5.0.0"

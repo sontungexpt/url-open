@@ -56,35 +56,18 @@ local config = {
 
 		github = {
 			path = "url-open.parsers.github",
-			enabled = function(bufnr)
-				-- Escape magic characters and accept either slash style.
-				local function path_pattern(path)
-					return (vim.pesc(path):gsub("[/\\]", "[/\\]"))
+			enabled = function(_, bufname)
+				if vim.fs.basename(bufname) == ".zshrc" then
+					return true
 				end
 
-				local home = vim.trim(vim.env.HOME or vim.env.USERPROFILE or "")
-				local xdg = vim.trim(vim.env.XDG_CONFIG_HOME or (home ~= "" and home .. "/.config" or ""))
-				local zsh = vim.trim(vim.env.ZDOTDIR or (xdg ~= "" and xdg .. "/zsh" or ""))
-				local localdata = vim.trim(vim.env.LOCALAPPDATA or (home ~= "" and home .. "/AppData/Local" or ""))
-
-				local patterns = {
-					-- Any file named `.zshrc`: $HOME, $ZDOTDIR, symlink targets, dotfiles repos.
-					"[/\\]%.zshrc$",
-				}
-
-				if xdg ~= "" then
-					patterns[#patterns + 1] = "^" .. path_pattern(xdg) .. "[/\\]nvim[/\\]"
-				end
-				if localdata ~= "" then
-					patterns[#patterns + 1] = "^" .. path_pattern(localdata) .. "[/\\]nvim[/\\]"
-				end
-				if zsh ~= "" then
-					patterns[#patterns + 1] = "^" .. path_pattern(zsh) .. "[/\\]"
+				local zsh = vim.env.ZDOTDIR
+				if not zsh or zsh == "" then
+					zsh = vim.fs.joinpath(vim.env.XDG_CONFIG_HOME or "~/.config", "zsh")
 				end
 
-				local bufname = api.nvim_buf_get_name(bufnr)
-				for i = 1, #patterns do
-					if str_find(bufname, patterns[i]) then
+				for _, root in ipairs({ vim.fn.stdpath("config"), zsh }) do
+					if vim.fs.relpath(vim.fs.normalize(root), bufname) then
 						return true
 					end
 				end
