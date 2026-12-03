@@ -136,7 +136,9 @@ local skip_space_backwards = shared.skip_space_backwards
 -- Constants
 -- ============================================================================
 
-local WINDOWS_PATHS = uv.os_uname().sysname == "Windows_NT"
+local sysname = str_lower(uv.os_uname().sysname)
+local IS_WINDOWS = str_find(sysname, "windows", 1, true) ~= nil
+	or str_find(sysname, "mingw", 1, true) ~= nil
 local NORMALIZE_OPTS = { expand_env = false }
 
 local BYTE = shared.BYTE
@@ -145,10 +147,10 @@ local BACKTICK = 96
 ---@type table<integer, boolean>
 local SEP = {
 	[BYTE.SLASH] = true,
-	[BYTE.BACKSLASH] = WINDOWS_PATHS,
+	[BYTE.BACKSLASH] = IS_WINDOWS,
 }
 
-local SEP_PATTERN = WINDOWS_PATHS and "[/\\\\]" or "/"
+local SEP_PATTERN = IS_WINDOWS and "[/\\\\]" or "/"
 local TRAILING_SEPS = SEP_PATTERN .. "+$"
 local LAST_COMPONENT = "^.*" .. SEP_PATTERN .. "(.*)$"
 
@@ -160,7 +162,7 @@ local URI_PATTERN = "^[%a][%w+.-]*://"
 --- Terminal `..` followed only by prose punctuation.
 local DOTDOT_TAIL = "^(.*" .. SEP_PATTERN .. ")%.%.([!\"',.:;<>?%)%]}]*)$"
 
-local SCAN_PATTERN = WINDOWS_PATHS and "[~/\\\\$%%=%(%[{,;|]" or "[~/$=%(%[{,;|]"
+local SCAN_PATTERN = IS_WINDOWS and "[~/\\\\$%%=%(%[{,;|]" or "[~/$=%(%[{,;|]"
 local TOKEN_PATTERN = "[^%s<>'\"`,;|]+"
 local QUOTE_PATTERN = "[\"'`]"
 local TAG_OPEN_PATTERN = "<[/!?%a_\128-\255]"
@@ -473,7 +475,7 @@ local function is_non_path_reference(raw, first, last, separator)
 	local drive_letter = str_byte(raw, colon - 1)
 
 	if
-		WINDOWS_PATHS
+		IS_WINDOWS
 		and SEP[str_byte(raw, colon + 1)]
 		and is_alpha(drive_letter)
 		and (colon == first + 1 or BOUNDARY[str_byte(raw, colon - 2)])
@@ -543,7 +545,7 @@ local function classify(value)
 		if b2 == BYTE.SLASH then return nil end
 
 		kind, prefix_len = "absolute", 1
-	elseif WINDOWS_PATHS and b1 == BYTE.BACKSLASH then
+	elseif IS_WINDOWS and b1 == BYTE.BACKSLASH then
 		if b2 == BYTE.BACKSLASH then
 			if not str_find(value, UNC_PATTERN) then return nil end
 
@@ -551,7 +553,7 @@ local function classify(value)
 		else
 			kind, prefix_len = "absolute", 1
 		end
-	elseif WINDOWS_PATHS and str_find(value, DRIVE_PATTERN) then
+	elseif IS_WINDOWS and str_find(value, DRIVE_PATTERN) then
 		kind, prefix_len = "drive", 3
 	elseif b1 == BYTE.DOT and ((b2 == BYTE.DOT and SEP[b3]) or SEP[b2]) then
 		kind, prefix_len = "relative", b2 == BYTE.DOT and 3 or 2
@@ -566,7 +568,7 @@ local function classify(value)
 
 		kind, prefix_len = "env", finish + 1
 	elseif b1 == BYTE.PERCENT then
-		if not WINDOWS_PATHS then return nil end
+		if not IS_WINDOWS then return nil end
 
 		local _, finish = str_find(value, "^%%[%a_][%w_()]*%%")
 
@@ -605,7 +607,7 @@ local function classify(value)
 	local normalized
 
 	if kind == "absolute" or kind == "drive" or kind == "unc" then
-		local volume_root = WINDOWS_PATHS and SEP[b1] and not SEP[b2]
+		local volume_root = IS_WINDOWS and SEP[b1] and not SEP[b2]
 
 		if not volume_root then normalized = fs_normalize(value, NORMALIZE_OPTS) end
 	end
@@ -640,7 +642,7 @@ local function classify_attribute(value)
 		return "absolute"
 	end
 
-	local head = str_match(value, "^" .. (WINDOWS_PATHS and "[^/\\]+" or "[^/]+"))
+	local head = str_match(value, "^" .. (IS_WINDOWS and "[^/\\]+" or "[^/]+"))
 
 	if head and is_noise_head(value, head) then return nil end
 
@@ -763,7 +765,7 @@ local function may_start_path(raw, start)
 	if first == BYTE.TILDE or first == BYTE.SLASH or first == BYTE.DOLLAR then return true end
 
 	if
-		WINDOWS_PATHS
+		IS_WINDOWS
 		and (
 			first == BYTE.BACKSLASH
 			or first == BYTE.PERCENT
@@ -849,11 +851,11 @@ local function expand_env(value)
 	value = str_gsub(value, "%${([%a_][%w_]*)}", env_lookup)
 	value = str_gsub(value, "%$([%a_][%w_]*)", env_lookup)
 
-	if WINDOWS_PATHS then value = str_gsub(value, "%%([%a_][%w_()]*)%%", env_lookup) end
+	if IS_WINDOWS then value = str_gsub(value, "%%([%a_][%w_()]*)%%", env_lookup) end
 
 	if str_find(value, "$", 1, true) then return nil end
 
-	if WINDOWS_PATHS and str_find(value, "%%[%a_][%w_()]*%%") then return nil end
+	if IS_WINDOWS and str_find(value, "%%[%a_][%w_()]*%%") then return nil end
 
 	return value
 end
@@ -898,7 +900,7 @@ local function resolve(value, kind)
 		value = home .. str_sub(value, finish)
 	end
 
-	if str_find(value, "$", 1, true) or (WINDOWS_PATHS and str_find(value, "%", 1, true)) then
+	if str_find(value, "$", 1, true) or (IS_WINDOWS and str_find(value, "%", 1, true)) then
 		return expand_env(value)
 	end
 
@@ -912,7 +914,7 @@ local function is_absolute_path(path)
 
 	if first == BYTE.SLASH then return true end
 
-	return WINDOWS_PATHS
+	return IS_WINDOWS
 			and ((first == BYTE.BACKSLASH and second == BYTE.BACKSLASH) or str_find(path, DRIVE_PATTERN) ~= nil)
 		or false
 end
@@ -971,7 +973,7 @@ local function normalize_path(value, kind, scan, normalized)
 
 	if not resolved or resolved == "" or str_find(resolved, URI_PATTERN) then return nil end
 
-	local volume_root = WINDOWS_PATHS and SEP[str_byte(resolved, 1)] and not SEP[str_byte(resolved, 2)]
+	local volume_root = IS_WINDOWS and SEP[str_byte(resolved, 1)] and not SEP[str_byte(resolved, 2)]
 
 	if volume_root then
 		local base = get_base_dir(scan)
