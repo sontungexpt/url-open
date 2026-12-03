@@ -140,6 +140,7 @@ local WINDOWS_PATHS = uv.os_uname().sysname == "Windows_NT"
 local NORMALIZE_OPTS = { expand_env = false }
 
 local BYTE = shared.BYTE
+local BACKTICK = 96
 
 ---@type table<integer, boolean>
 local SEP = {
@@ -174,8 +175,6 @@ local GLOB_NO_BRACES = "[%*%?|%^%[%]]"
 
 local PLAIN_HEAD = "^[%w._@\128-\255][%w._+@\128-\255%-]*"
 local TILDE_USER = "^~[%w._+@\128-\255%-]+"
-
-local QUOTED_BODY = "^[%w._+@\128-\255 ()/%-" .. (WINDOWS_PATHS and "\\\\" or "'") .. "]+$"
 
 ---@type table<integer, true>
 local BOUNDARY = {
@@ -213,7 +212,7 @@ local FILE_NAMES = {
 	Brewfile = true,
 }
 
-local FILE_PATTERN = "[^.]%.[%w_+%-\128-\255]*[%a\128-\255][%w_+%-\128-\255]*$"
+local FILE_PATTERN = "[^.]+%.[%w_+%-\128-\255]*[%a\128-\255][%w_+%-\128-\255]*$"
 local DOTFILE_PATTERN = "^%.[%w_%-\128-\255]*[%a\128-\255][%w_%-\128-\255]*$"
 
 ---@type table<string, true>
@@ -292,6 +291,29 @@ local function is_alnum(byte) return is_ascii_alnum(byte) or (byte ~= nil and by
 ---@param byte integer|nil
 ---@return boolean
 local function is_component(byte) return IS_COMPONENT[byte] == true or is_alnum(byte) end
+
+--- Whether a byte is permitted inside a quoted path.
+---@param byte integer|nil
+---@return boolean
+local function is_quoted_path_byte(byte)
+	return is_component(byte)
+		or SEP[byte] == true
+		or byte == BYTE.SPACE
+		or byte == BYTE.OPEN_ROUND
+		or byte == BYTE.CLOSE_ROUND
+		or byte == BYTE.SINGLE_QUOTE
+end
+
+--- Validate quoted path bytes without constructing a Lua pattern.
+---@param value string
+---@return boolean
+local function is_quoted_path(value)
+	for index = 1, #value do
+		if not is_quoted_path_byte(str_byte(value, index)) then return false end
+	end
+
+	return true
+end
 
 --- Check whether a string contains at least one alphanumeric byte.
 ---@param value string
@@ -411,7 +433,9 @@ local function is_non_path_reference(raw, first, last, separator)
 			colon = colon or index
 
 			-- The generic URL parser owns scheme-based URLs.
-			if str_byte(raw, index + 1) == BYTE.SLASH and str_byte(raw, index + 2) == BYTE.SLASH then return true end
+			if str_byte(raw, index + 1) == BYTE.SLASH and str_byte(raw, index + 2) == BYTE.SLASH then
+				return true
+			end
 
 			-- Match SCP-style user@host.tld: without allocating.
 			local pos, end_pos = index - 1, index - 1
@@ -470,6 +494,7 @@ local function find_quote_end(line, open)
 
 	while true do
 		local close = str_find(line, quote, init, true)
+
 		if not close then return nil end
 
 		if quote == "'" then
@@ -629,28 +654,35 @@ end
 ---@return string|nil kind
 ---@return string|nil normalized precomputed absolute path
 local function classify_quoted(value)
-	-- Quoted regions are handled before token scanning, so apply the URL
-	-- parser's ownership filter here as well.
-	if is_non_path_reference(value) then return nil end
-
-	if str_find(value, COMMAND_OPTION_PATTERN) or str_find(value, COMMAND_RELATIVE_PATTERN) then
+	if
+		is_non_path_reference(value)
+		or str_find(value, COMMAND_OPTION_PATTERN)
+		or str_find(value, COMMAND_RELATIVE_PATTERN)
+		or str_find(value, DATE_PATTERN)
+		or str_find(value, GLOB)
+		or not is_quoted_path(value)
+	then
 		return nil
 	end
 
+	-- Preserve explicit, absolute, home and environment-rooted paths.
 	local kind, normalized = classify(value)
 
 	if kind then return kind, normalized end
 
+	-- Implicit relative paths need a separate check because their components
+	-- may contain spaces, which PLAIN_HEAD intentionally does not accept.
 	local separator = str_find(value, SEP_PATTERN)
 
-	if not separator or separator == 1 or not str_find(value, QUOTED_BODY) then return nil end
+	if not separator or separator == 1 then return nil end
 
-	if str_find(value, DATE_PATTERN) or is_noise_head(value, str_sub(value, 1, separator - 1)) then
-		return nil
-	end
+	if is_noise_head(value, str_sub(value, 1, separator - 1)) then return nil end
 
+	-- Implicit relative directories require a trailing separator
+	-- and at least two non-empty components.
 	if str_find(value, TRAILING_SEPS) then return count_components(value) >= 2 and "relative" or nil end
 
+	-- Implicit relative files require a recognizable filename.
 	return looks_like_file(last_component(value)) and "relative" or nil
 end
 
@@ -731,7 +763,11 @@ local function may_start_path(raw, start)
 
 	if
 		WINDOWS_PATHS
-		and (first == BYTE.BACKSLASH or first == BYTE.PERCENT or (is_alpha(first) and second == BYTE.COLON and SEP[third]))
+		and (
+			first == BYTE.BACKSLASH
+			or first == BYTE.PERCENT
+			or (is_alpha(first) and second == BYTE.COLON and SEP[third])
+		)
 	then
 		return true
 	end
@@ -740,7 +776,9 @@ local function may_start_path(raw, start)
 
 	-- PLAIN_HEAD is anchored to the beginning of its subject. Scan bytes
 	-- directly because `start` may be inside the token.
-	if not (is_alnum(first) or first == BYTE.DOT or first == BYTE.UNDERSCORE or first == BYTE.AT) then return false end
+	if not (is_alnum(first) or first == BYTE.DOT or first == BYTE.UNDERSCORE or first == BYTE.AT) then
+		return false
+	end
 
 	local finish = start + 1
 
@@ -1029,7 +1067,9 @@ local function scan_tag(line, open)
 		while pos <= len do
 			byte = str_byte(line, pos)
 
-			if is_ascii_space(byte) or byte == BYTE.EQUALS or byte == BYTE.SLASH or byte == BYTE.GT then break end
+			if is_ascii_space(byte) or byte == BYTE.EQUALS or byte == BYTE.SLASH or byte == BYTE.GT then
+				break
+			end
 
 			pos = pos + 1
 		end
@@ -1120,6 +1160,7 @@ local function mask_markup(line)
 
 	while true do
 		local open = str_find(line, TAG_OPEN_PATTERN, init)
+
 		if not open then break end
 
 		local close, found = find_markup_end(line, open)
@@ -1197,10 +1238,11 @@ end
 ---@return string
 local function scan_quoted(scan, line)
 	local init, last = 1, 1
-	local parts, part_count
+	local parts, part_count = nil, 0
 
 	while true do
 		local open = str_find(line, QUOTE_PATTERN, init)
+
 		if not open then break end
 
 		init = open + 1
@@ -1211,30 +1253,52 @@ local function scan_quoted(scan, line)
 			if close then
 				init = close + 1
 
-				local inner = str_sub(line, open + 1, close - 1)
+				local first, finish = open + 1, close - 1
+				local quote = str_byte(line, open)
 
-				if str_find(inner, "%s") then
-					local value = clean(inner)
-					local kind, normalized = classify_quoted(value)
+				-- Markdown code spans may contain an independently quoted path:
+				--   `"path with spaces/file.lua"`
+				--
+				-- Strip only the matching inner quote pair. Keep the original
+				-- source positions so the resulting link span remains accurate.
+				if quote == BACKTICK then
+					local inner_quote = str_byte(line, first)
 
-					if kind then add_path(scan, open, value, kind, normalized) end
+					if
+						(inner_quote == BYTE.DOUBLE_QUOTE or inner_quote == BYTE.SINGLE_QUOTE)
+						and str_byte(line, finish) == inner_quote
+					then
+						first = first + 1
+						finish = finish - 1
+					end
+				end
 
-					-- Mask the quoted region to avoid scanning its contents
-					-- a second time as an ordinary token.
-					parts = parts or {}
+				if first <= finish then
+					local inner = str_sub(line, first, finish)
 
-					part_count = (part_count or 0) + 1
-					parts[part_count] = str_sub(line, last, open - 1)
+					if str_find(inner, "%s") then
+						local value = clean(inner)
+						local kind, normalized = classify_quoted(value)
 
-					part_count = part_count + 1
-					parts[part_count] = str_rep(" ", close - open + 1)
+						if kind then add_path(scan, first - 1, value, kind, normalized) end
 
-					last = close + 1
+						-- Mask the complete outer quoted region to avoid scanning
+						-- its contents again as an ordinary token.
+						parts = parts or {}
+
+						part_count = part_count + 1
+						parts[part_count] = str_sub(line, last, open - 1)
+
+						part_count = part_count + 1
+						parts[part_count] = str_rep(" ", close - open + 1)
+
+						last = close + 1
+					end
 				end
 			elseif str_find(line, SEP_PATTERN, open + 1) then
 				parts = parts or {}
 
-				part_count = (part_count or 0) + 1
+				part_count = part_count + 1
 				parts[part_count] = str_sub(line, last, open - 1)
 
 				part_count = part_count + 1
@@ -1259,6 +1323,7 @@ local function scan_tokens(scan, line)
 
 	while true do
 		local start_pos, end_pos = str_find(line, TOKEN_PATTERN, init)
+
 		if not start_pos then return end
 
 		init = end_pos + 1
