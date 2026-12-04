@@ -55,9 +55,18 @@
 ---@field link   url-open.Config.Highlight every link in the visible rows
 ---@field active url-open.Config.Highlight the link the cursor would open
 
+---@alias url-open.Config.Opener.SplitDirection "left"|"right"|"above"|"below"
+---@alias url-open.Config.Opener.DefaultAnswer "yes"|"no"
+
+---@class url-open.Config.Opener
+---@field split? url-open.Config.Opener.SplitDirection Where Neovim views open; defaults to right.
+---@field confirm? boolean Confirm before opening ordinary links, files, and directories with the OS.
+---@field default_answer? url-open.Config.Opener.DefaultAnswer Preselected answer for every confirmation.
+
 ---@class url-open.Config
 ---@field exact_cursor_match boolean true: pick a link only when the cursor is on it; false: fall back to the nearest link to the right, then the last one on the row
 ---@field native_mapping boolean create a native `gx` keymap that opens the URL under the cursor
+---@field opener url-open.Config.Opener safe opener configuration
 ---@field highlight url-open.Config.HighlightGroups highlight settings
 ---@field excluded  url-open.Config.Excluded buffers to skip
 ---@field parsers   table<string, url-open.ParserSpec|false> parsers by name; `false` disables one
@@ -71,6 +80,7 @@
 ---@class url-open.Options
 ---@field exact_cursor_match? boolean see `url-open.Config`
 ---@field native_mapping? boolean see `url-open.Config`
+---@field opener? url-open.Config.Opener opener configuration overrides
 ---@field highlight? { link?: url-open.HighlightOptions, active?: url-open.HighlightOptions } highlight overrides
 ---@field excluded?  url-open.Config.Excluded buffers to skip
 ---@field parsers?   table<string, url-open.ParserSpec|false> parser overrides; `false` disables one

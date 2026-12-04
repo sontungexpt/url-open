@@ -19,145 +19,151 @@ local M = {}
 
 ---@type url-open.Config
 local config = {
-	exact_cursor_match = false,
+    exact_cursor_match = false,
 
-	native_mapping = true,
+    native_mapping = true,
 
-	highlight = {
-		link = {
-			enabled = true,
-			hl_group = "UrlOpenLink",
-		},
-		active = {
-			enabled = true,
-			hl_group = "UrlOpenLinkActive",
-		},
-	},
+    opener = {
+        split = "right",
+        confirm = true,
+        default_answer = "no",
+    },
 
-	excluded = {
-		filetypes = { "NvimTree", "neo-tree", "oil", "TelescopePrompt", "notify" },
-		buftypes = { "terminal", "prompt" },
-		buffer = nil,
-	},
+    highlight = {
+        link = {
+            enabled = true,
+            hl_group = "UrlOpenLink",
+        },
+        active = {
+            enabled = true,
+            hl_group = "UrlOpenLinkActive",
+        },
+    },
 
-	parsers = {
-		urls = {
-			path = "url-open.parsers.urls",
-			enabled = true,
-			priority = 1,
-		},
+    excluded = {
+        filetypes = { "NvimTree", "neo-tree", "oil", "TelescopePrompt", "notify" },
+        buftypes = { "terminal", "prompt" },
+        buffer = nil,
+    },
 
-		-- Any file: local filesystem paths.
-		path = {
-			path = "url-open.parsers.path",
-			enabled = true,
-			priority = 2,
-		},
+    parsers = {
+        urls = {
+            path = "url-open.parsers.urls",
+            enabled = true,
+            priority = 1,
+        },
 
-		github = {
-			path = "url-open.parsers.github",
-			enabled = function(_, bufname)
-				if vim.fs.basename(bufname) == ".zshrc" then
-					return true
-				end
+        -- Any file: local filesystem paths.
+        path = {
+            path = "url-open.parsers.path",
+            enabled = true,
+            priority = 2,
+        },
 
-				local zsh = vim.env.ZDOTDIR
-				if not zsh or zsh == "" then
-					zsh = vim.fs.joinpath(vim.env.XDG_CONFIG_HOME or "~/.config", "zsh")
-				end
+        github = {
+            path = "url-open.parsers.github",
+            enabled = function(_, bufname)
+                if vim.fs.basename(bufname) == ".zshrc" then
+                    return true
+                end
 
-				for _, root in ipairs({ vim.fn.stdpath("config"), zsh }) do
-					if vim.fs.relpath(vim.fs.normalize(root), bufname) then
-						return true
-					end
-				end
+                local zsh = vim.env.ZDOTDIR
+                if not zsh or zsh == "" then
+                    zsh = vim.fs.joinpath(vim.env.XDG_CONFIG_HOME or "~/.config", "zsh")
+                end
 
-				return false
-			end,
-			priority = 3,
-		},
+                for _, root in ipairs({ vim.fn.stdpath("config"), zsh }) do
+                    if vim.fs.relpath(vim.fs.normalize(root), bufname) then
+                        return true
+                    end
+                end
 
-		npm = {
-			path = "url-open.parsers.npm",
-			enabled = "package%.json$",
-			priority = 4,
-		},
+                return false
+            end,
+            priority = 3,
+        },
 
-		brew = {
-			path = "url-open.parsers.brew",
-			enabled = "Brewfile$",
-			priority = 5,
-		},
+        npm = {
+            path = "url-open.parsers.npm",
+            enabled = "package%.json$",
+            priority = 4,
+        },
 
-		cargo = {
-			path = "url-open.parsers.cargo",
-			enabled = "Cargo%.toml$",
-			priority = 6,
-		},
+        brew = {
+            path = "url-open.parsers.brew",
+            enabled = "Brewfile$",
+            priority = 5,
+        },
 
-		rubygems = {
-			path = "url-open.parsers.rubygems",
-			enabled = { "Gemfile$", "gems%.rb$" },
-			priority = 7,
-		},
+        cargo = {
+            path = "url-open.parsers.cargo",
+            enabled = "Cargo%.toml$",
+            priority = 6,
+        },
 
-		docker = {
-			path = "url-open.parsers.docker",
-			enabled = { "Dockerfile$", "Containerfile$" },
-			priority = 8,
-		},
+        rubygems = {
+            path = "url-open.parsers.rubygems",
+            enabled = { "Gemfile$", "gems%.rb$" },
+            priority = 7,
+        },
 
-		pypi = {
-			path = "url-open.parsers.pypi",
-			enabled = { "requirements.*%.txt$", "pyproject%.toml$", "Pipfile$" },
-			priority = 9,
-		},
+        docker = {
+            path = "url-open.parsers.docker",
+            enabled = { "Dockerfile$", "Containerfile$" },
+            priority = 8,
+        },
 
-		go = {
-			path = "url-open.parsers.go",
-			enabled = "go%.mod$",
-			priority = 10,
-		},
+        pypi = {
+            path = "url-open.parsers.pypi",
+            enabled = { "requirements.*%.txt$", "pyproject%.toml$", "Pipfile$" },
+            priority = 9,
+        },
 
-		composer = {
-			path = "url-open.parsers.composer",
-			enabled = "composer%.json$",
-			priority = 11,
-		},
+        go = {
+            path = "url-open.parsers.go",
+            enabled = "go%.mod$",
+            priority = 10,
+        },
 
-		nuget = {
-			path = "url-open.parsers.nuget",
-			enabled = { "%.csproj$", "%.fsproj$", "%.vbproj$", "packages%.config$" },
-			priority = 12,
-		},
+        composer = {
+            path = "url-open.parsers.composer",
+            enabled = "composer%.json$",
+            priority = 11,
+        },
 
-		-- Java and Kotlin Maven dependencies.
-		maven = {
-			path = "url-open.parsers.jvm.maven",
-			enabled = "pom%.xml$",
-			priority = 13,
-		},
+        nuget = {
+            path = "url-open.parsers.nuget",
+            enabled = { "%.csproj$", "%.fsproj$", "%.vbproj$", "packages%.config$" },
+            priority = 12,
+        },
 
-		-- Java and Kotlin Gradle dependencies (Groovy and Kotlin DSL).
-		gradle = {
-			path = "url-open.parsers.jvm.gradle",
-			enabled = { "%.gradle$", "%.gradle%.kts$" },
-			priority = 14,
-		},
+        -- Java and Kotlin Maven dependencies.
+        maven = {
+            path = "url-open.parsers.jvm.maven",
+            enabled = "pom%.xml$",
+            priority = 13,
+        },
 
-		-- Gradle version catalogs (libs.versions.toml).
-		gradle_catalog = {
-			path = "url-open.parsers.jvm.gradle-catalog",
-			enabled = "libs?%.versions?%.toml$",
-			priority = 15,
-		},
+        -- Java and Kotlin Gradle dependencies (Groovy and Kotlin DSL).
+        gradle = {
+            path = "url-open.parsers.jvm.gradle",
+            enabled = { "%.gradle$", "%.gradle%.kts$" },
+            priority = 14,
+        },
 
-		nix = {
-			path = "url-open.parsers.nix",
-			enabled = { "%.nix$", "flake%.lock$" },
-			priority = 16,
-		},
-	},
+        -- Gradle version catalogs (libs.versions.toml).
+        gradle_catalog = {
+            path = "url-open.parsers.jvm.gradle-catalog",
+            enabled = "libs?%.versions?%.toml$",
+            priority = 15,
+        },
+
+        nix = {
+            path = "url-open.parsers.nix",
+            enabled = { "%.nix$", "flake%.lock$" },
+            priority = 16,
+        },
+    },
 }
 
 -- ============================================================================
@@ -174,19 +180,19 @@ local config = {
 --- @param user any
 --- @return any
 local function merge(base, user)
-	if base == nil then return user end
+    if base == nil then return user end
 
-	local base_type = type(base)
-	if base_type ~= type(user) then return user end
-	if base_type ~= "table" then return user end
+    local base_type = type(base)
+    if base_type ~= type(user) then return user end
+    if base_type ~= "table" then return user end
 
-	if islist(base) or islist(user) then return user end
+    if islist(base) or islist(user) then return user end
 
-	for key, value in pairs(user) do
-		base[key] = merge(base[key], value)
-	end
+    for key, value in pairs(user) do
+        base[key] = merge(base[key], value)
+    end
 
-	return base
+    return base
 end
 
 -- ============================================================================
@@ -198,42 +204,42 @@ end
 --- @param bufnr integer
 --- @return boolean
 M.is_excluded = function(bufnr)
-	if not api.nvim_buf_is_valid(bufnr) then return true end
+    if not api.nvim_buf_is_valid(bufnr) then return true end
 
-	local excluded = config.excluded
+    local excluded = config.excluded
 
-	if excluded.buftypes
-		and list_contains(excluded.buftypes, api.nvim_get_option_value("buftype", { buf = bufnr }))
-	then
-		return true
-	end
+    if excluded.buftypes
+        and list_contains(excluded.buftypes, api.nvim_get_option_value("buftype", { buf = bufnr }))
+    then
+        return true
+    end
 
-	if excluded.filetypes
-		and list_contains(excluded.filetypes, api.nvim_get_option_value("filetype", { buf = bufnr }))
-	then
-		return true
-	end
+    if excluded.filetypes
+        and list_contains(excluded.filetypes, api.nvim_get_option_value("filetype", { buf = bufnr }))
+    then
+        return true
+    end
 
-	if excluded.buffer and excluded.buffer(bufnr) then return true end
+    if excluded.buffer and excluded.buffer(bufnr) then return true end
 
-	return false
+    return false
 end
 
 --- Read-only view of the active configuration.
 ---
 --- @type url-open.Config
 M.current = setmetatable({}, {
-	__index = config,
+    __index = config,
 
-	__newindex = function()
-		error("url-open config is read-only; call override(opts)")
-	end,
+    __newindex = function()
+        error("url-open config is read-only; call override(opts)")
+    end,
 
-	__pairs = function()
-		return pairs(config)
-	end,
+    __pairs = function()
+        return pairs(config)
+    end,
 
-	__metatable = false,
+    __metatable = false,
 })
 
 --- Apply overrides recursively.
@@ -245,11 +251,11 @@ M.override = function(override)
         return M.current
     end
 
-	for key, value in pairs(override) do
-		config[key] = merge(config[key], value)
-	end
+    for key, value in pairs(override) do
+        config[key] = merge(config[key], value)
+    end
 
-	return M.current
+    return M.current
 end
 
 return M
