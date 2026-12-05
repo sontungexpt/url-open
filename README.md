@@ -337,9 +337,9 @@ go to the default system application after confirmation, since their contents
 are not useful as editor text. If no system application can open an ordinary
 binary file, `url-open` displays a message instead of its raw contents.
 For an unsafe file, `Y` opens it in `url-open`; the additional `O` choice opens
-it with the default application. `N` or `Q` cancels, and Enter follows the
-configured default answer. Choosing the default application rechecks the file
-before opening it.
+it with the default application. `N` cancels, and Enter follows the configured
+default answer. Choosing the default application rechecks the file before
+opening it. Missing paths are reported as errors; cancelled prompts are silent.
 `opener.split` controls where content shown by `url-open` opens (`"left"`,
 `"right"`, `"above"`, or `"below"`).
 

@@ -1280,8 +1280,6 @@ function M.open_url_under_cursor()
 	require("url-open.opener").open(url, function(status, message)
 		if status == "error" then
 			logger.error(message)
-		elseif status == "cancelled" then
-			logger.info(message)
 		end
 	end)
 end

@@ -1386,7 +1386,6 @@ local function confirm(prompt, on_choice)
 
 	add_action("Y", "Yes", default_yes)
 	add_action("N", "No", not default_yes)
-	add_action("Q", "Cancel", false)
 	if prompt.unsafe_file then
 		add_action("O", "Default app", false)
 	end
@@ -1686,7 +1685,7 @@ function M.open(input, on_done)
 
 	local label = printable(plan.target or (type(input) == "string" and input or inspect_input(input)))
 	if plan.action == "cancelled" then
-		finish("cancelled", "Could not find this path: " .. label)
+		finish("error", "Could not find this path: " .. label)
 		return
 	end
 
@@ -1708,7 +1707,7 @@ function M.open(input, on_done)
 	run_approved = function(approved, retries)
 		local current = revalidate_plan(approved)
 		if current.action == "cancelled" then
-			finish("cancelled", "This path no longer exists: " .. label)
+			finish("error", "This path no longer exists: " .. label)
 			return
 		end
 
@@ -1728,7 +1727,7 @@ function M.open(input, on_done)
 			-- Detect a change between the last validation and the final file read.
 			local fresh = revalidate_plan(current)
 			if fresh.action == "cancelled" then
-				finish("cancelled", "This path no longer exists: " .. label)
+				finish("error", "This path no longer exists: " .. label)
 				return
 			end
 			if plan_changed(current, fresh) then
