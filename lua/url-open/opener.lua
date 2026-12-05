@@ -30,16 +30,17 @@
 ---   require("url-open").setup({ opener = { split = "right", default_yes = false } })
 ---   require("opener").open("https://neovim.io")
 
-local uv = vim.uv
+local vim = vim
+local uv = vim.uv or vim.loop
 local api = vim.api
 local fs = vim.fs
 local bit = require("bit")
-local Config = require("url-open.config")
 local band, bor = bit.band, bit.bor
-local IS_WINDOWS = uv.os_uname().sysname == "Windows_NT"
 local uri_to_fname = vim.uri_to_fname
 
-require("url-open.highlights").ensure("opener")
+local sysname = uv.os_uname().sysname:lower()
+local IS_WINDOWS = not not (sysname:find('windows') or sysname:find('mingw'))
+
 
 ---@alias opener.Status "ok"|"text"|"cancelled"|"error"
 ---@alias opener.DoneCallback fun(status: opener.Status, message: string)
@@ -97,8 +98,11 @@ require("url-open.highlights").ensure("opener")
 ---@alias opener.Plan opener.OSPlan|opener.ViewPlan|opener.TextPlan|opener.CancelledPlan
 
 local M = {}
----@type url-open.Config
+
+local Config = require("url-open.config")
 local config = Config.current
+
+require("url-open.highlights").ensure("opener")
 
 
 -------------------------------------------------------------------------------
