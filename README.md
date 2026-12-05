@@ -1,11 +1,11 @@
 # url-open
 
-Open URLs and local paths from Neovim without netrw. Put the cursor on a link and press `gx` (or a mapping of your own). `url-open` hands the link to `vim.ui.open`, so your system's default handler does the rest.
+Open URLs and local paths from Neovim without netrw. Put the cursor on a link and press `gx` (or a mapping of your own). `url-open` asks before opening the target in your default application or in Neovim.
 
 Easy to use, easy to configure, easy to extend.
 
 <p align="center">
-  <img src="https://img.shields.io/badge/neovim-0.10+-green" alt="Neovim">
+  <img src="https://img.shields.io/badge/neovim-0.11+-green" alt="Neovim">
 </p>
 
 ## Preview
@@ -26,11 +26,10 @@ https://github.com/user-attachments/assets/f57a29f2-2f32-4250-869a-de24b4311aad
 - 🎯 **Cursor control** — exact match or the familiar next-link-on-the-row behavior
 - ⌨️ **Native `gx`** — created by default; disable it and bind your own if you prefer
 - 🧩 **Custom parsers** — add your own ticket, issue, or docs links in one table entry
-- ⚡ **Lazy by design** — parser modules are loaded only when they are needed
 
 ## Requirements
 
-- **Neovim >= 0.10**
+- **Neovim >= 0.11**
 
 ## Installation
 
@@ -66,9 +65,8 @@ Press `gx` on a highlighted link to open it. See [Native keymap](#native-keymap)
 
 ### Default config
 
-The complete defaults are below. You do not need to copy this table — include
-only the keys you want to change. String and string-array `enabled` values are
-Lua patterns matched against the full buffer name.
+The defaults are shown below for reference. You only need to include the keys
+you want to change.
 
 ```lua
 require("url-open").setup({
@@ -81,10 +79,10 @@ require("url-open").setup({
     -- Enabled by default; set to `false` if you prefer your own mapping.
     native_mapping = true,
 
-    -- Opener confirmation window and default choice.
+    -- Opening behavior.
     opener = {
-        split = "right",           -- where content opens inside Neovim
-        confirm = true,           -- retained for compatibility; confirmation is always required
+        split = "right",           -- "left", "right", "above", or "below"
+        confirm = true,            -- confirmation is always required
         default_answer = "no",    -- preselected answer: "yes" or "no"
     },
 
@@ -121,38 +119,22 @@ require("url-open").setup({
         -- Neovim / Zsh config folders and any .zshrc
         github = {
             path = "url-open.parsers.github",
-            enabled = function(bufnr)
-                -- Escape magic characters and accept either slash style.
-                local function path_pattern(path)
-                    return (vim.pesc(path):gsub("[/\\]", "[/\\]"))
+            enabled = function(_, bufname)
+                if vim.fs.basename(bufname) == ".zshrc" then
+                    return true
                 end
 
-                local home = vim.trim(vim.env.HOME or vim.env.USERPROFILE or "")
-                local xdg = vim.trim(vim.env.XDG_CONFIG_HOME or (home ~= "" and home .. "/.config" or ""))
-                local zsh = vim.trim(vim.env.ZDOTDIR or (xdg ~= "" and xdg .. "/zsh" or ""))
-                local localdata = vim.trim(vim.env.LOCALAPPDATA or (home ~= "" and home .. "/AppData/Local" or ""))
-
-                local patterns = {
-                    -- Any file named `.zshrc`: $HOME, $ZDOTDIR, symlink targets, dotfiles repos.
-                    "[/\\]%.zshrc$",
-                }
-
-                if xdg ~= "" then
-                    patterns[#patterns + 1] = "^" .. path_pattern(xdg) .. "[/\\]nvim[/\\]"
-                end
-                if localdata ~= "" then
-                    patterns[#patterns + 1] = "^" .. path_pattern(localdata) .. "[/\\]nvim[/\\]"
-                end
-                if zsh ~= "" then
-                    patterns[#patterns + 1] = "^" .. path_pattern(zsh) .. "[/\\]"
+                local zsh = vim.env.ZDOTDIR
+                if not zsh or zsh == "" then
+                    zsh = vim.fs.joinpath(vim.env.XDG_CONFIG_HOME or "~/.config", "zsh")
                 end
 
-                local bufname = vim.api.nvim_buf_get_name(bufnr)
-                for i = 1, #patterns do
-                    if string.find(bufname, patterns[i]) then
+                for _, root in ipairs({ vim.fn.stdpath("config"), zsh }) do
+                    if vim.fs.relpath(vim.fs.normalize(root), bufname) then
                         return true
                     end
                 end
+
                 return false
             end,
             priority = 3,
@@ -252,27 +234,28 @@ require("url-open").setup({
 | `https://example.com/docs` | `https://example.com/docs` |
 | `<https://example.com>` | `https://example.com` |
 | `[docs](https://example.com)` | `https://example.com` |
-| `ftp://host/file`, `file:///tmp/a`, `ssh://host` | the URL as written |
+| `ftp://host/file`, `ssh://host` | the URL as written |
+| `file:///tmp/a` | the local path `/tmp/a` |
+| `www.example.com` | `https://www.example.com` |
 
-Only explicit URLs are detected. Bare text like `www.example.com` is not
-treated as a URL.
+Explicit URL schemes and `www.` links are detected. Bare host names such as
+`example.com` are not treated as URLs.
 
 ### Local paths
 
-The `path` parser works in any file and returns absolute, lexically normalized
-filesystem paths. It hands them to `vim.ui.open`, so the path opens with your
-system's default handler. It also extracts paths from HTML/XML resource
-attributes (`src`, `href`, `poster`, `data`, `action`, `formaction`, `cite`,
-`background`, `longdesc`, `manifest`, `xlink:href`) and from quoted strings
-that contain spaces.
+Local paths are detected in any file. Before opening a path, `url-open` asks
+for confirmation and opens it in your default application or in Neovim. The
+plugin also finds paths in HTML/XML resource attributes (`src`, `href`,
+`poster`, `data`, `action`, `formaction`, `cite`, `background`, `longdesc`,
+`manifest`, `xlink:href`) and in quoted strings that contain spaces.
 
 | Text | Opens |
 | --- | --- |
 | `~/path/to/file`, `~\\path\\to\\file` | the path with `~` expanded to the home directory |
-| `~root/notes.txt` | the named user's home directory (via `uv.os_get_passwd`) |
-| `/tmp/file`, `./file`, `../file` | the normalized absolute path |
+| `~root/notes.txt` | the named user's home directory |
+| `/tmp/file`, `./file`, `../file` | the matching file or folder |
 | `dir/sub/file.txt`, `src/init.lua` | the relative path, resolved against the buffer's directory |
-| `C:\\Users\\me\\file`, `C:/Users/me/file`, `C:file` | the Windows path (Windows only) |
+| `C:\\Users\\me\\file`, `C:/Users/me/file` | the Windows path (Windows only) |
 | `\\\\server\\share\\file` | the UNC path (Windows only) |
 | `$HOME/file`, `${HOME}/file`, `%USERPROFILE%\\file` | the path with the environment variable expanded |
 | `<a href="docs/file.md">link</a>` | `docs/file.md` extracted from the HTML attribute |
@@ -323,25 +306,18 @@ A plain-text reference with an example of every supported format is in
 
 ## Opening and safety
 
-Every URL or path requires confirmation before it is opened. The prompt shows
-the action and a `Target` value; URLs with a host also show `Host`. The default
-choice is **No**. Set `opener.default_answer = "yes"` to preselect **Yes**, or
-`"no"` to keep **No** preselected. The confirmation cannot be disabled;
-`opener.confirm` is retained for compatibility and does not change this.
+Before opening a URL or path, `url-open` asks for confirmation. Press `y` to
+continue or `n` to cancel. Enter uses `opener.default_answer`, which defaults
+to `"no"`; set it to `"yes"` to make **Yes** the preselected choice.
+Confirmation is always required.
 
-Safe links and files are passed to `vim.ui.open` after confirmation. Files
-identified as executable or active content, and files that cannot be safely
-inspected, are shown by `url-open` instead. This includes unsafe PDFs; binary
-files are read-only when shown in a buffer. Ordinary binary files such as PNGs
-go to the default system application after confirmation, since their contents
-are not useful as editor text. If no system application can open an ordinary
-binary file, `url-open` displays a message instead of its raw contents.
-For an unsafe file, `Y` opens it in `url-open`; the additional `O` choice opens
-it with the default application. `N` cancels, and Enter follows the configured
-default answer. Choosing the default application rechecks the file before
-opening it. Missing paths are reported as errors; cancelled prompts are silent.
-`opener.split` controls where content shown by `url-open` opens (`"left"`,
-`"right"`, `"above"`, or `"below"`).
+Files that may run code or contain active content show a warning. Press `y` to
+view the file in Neovim or `o` to open it with your default application, which
+may run code or perform actions from the file. Binary files shown in Neovim are
+read-only. Other binary files, such as PNG images, open with the default
+application after confirmation. `opener.split` chooses where files shown in
+Neovim open: `"left"`, `"right"`, `"above"`, or `"below"`. Missing paths are
+reported as errors.
 
 ## Cursor matching
 
@@ -514,7 +490,7 @@ Control fields (`name`, `enabled`, `priority`, `config`, `path`) belong in the
 | Field | Type | Purpose |
 | --- | --- | --- |
 | `name?` | `string` | Parser name. Defaults to the parser's key in `parsers`. |
-| `enabled?` | `boolean` \| `string` \| `string[]` \| `fun(bufnr: integer): boolean\|nil` | Runs only when `true`, when a Lua pattern matches the buffer name, or when the function returns `true`. Absent means off. |
+| `enabled?` | `boolean` \| `string` \| `string[]` \| `fun(bufnr: integer, bufname: string): boolean\|nil` | Runs only when `true`, when a Lua pattern matches the buffer name, or when the function returns `true`. Absent means off. |
 | `priority?` | `number` \| `fun(bufnr: integer): number\|nil` | Default priority for this parser's links; lower wins overlaps before span length is considered. Defaults to `999`. |
 | `config?` | `table<string, any>` | Free-form options passed to your parser (unused by `url-open` itself). |
 | `path?` | `string` | Lazy require path to a parser module. The module is loaded on first use. |
@@ -641,15 +617,15 @@ require("url-open").setup({
 })
 ```
 
-Use a function when you need more control:
+Use a function when you need more control. It receives the buffer number and
+buffer name:
 
 ```lua
 require("url-open").setup({
     parsers = {
         cargo = {
-            enabled = function(bufnr)
-                return vim.fn.expand("%:e") == "toml"
-                    and vim.fn.expand("%:t") == "Cargo.toml"
+            enabled = function(_, bufname)
+                return vim.fs.basename(bufname) == "Cargo.toml"
             end,
             path = "url-open.parsers.cargo",
         },
@@ -720,7 +696,8 @@ see [Native keymap](#native-keymap) to replace or disable it.
 - Config changes are applied by `setup()`. With lazy.nvim, edit `opts` and
   restart Neovim.
 - After disabling highlights, call `require("url-open").enable_highlighting()`.
-- `url-open` uses `vim.ui.open` only. It has no fallback opener.
+- If a URL or file does not open, check that your system has a default
+  application for it.
 
 ## Contributing
 
@@ -830,8 +807,8 @@ write a custom parser:
 require("url-open").setup({
     parsers = {
         npm = {
-            enabled = function(bufnr)
-                return vim.fn.expand("%:t") == "package.json"
+            enabled = function(_, bufname)
+                return vim.fs.basename(bufname) == "package.json"
             end,
             pattern = "[\"']([%w@%-%._/]+)[\"']",
             resolve = function(_, match)
