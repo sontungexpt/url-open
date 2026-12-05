@@ -8,9 +8,9 @@
 ---   * Every target requires confirmation. config.opener.confirm is retained
 ---     for compatibility but cannot disable this mandatory safety gate.
 ---   * Ordinary files, URLs, and directories use their default system handler.
----   * Executable, script-bearing, active-content, or uninspectable files are
----     never sent to a system handler. After confirmation, text opens as an
----     editable Neovim buffer; binary data opens read-only.
+---   * Files identified as executable or active content are kept in url-open
+---     after confirmation. Binary and uninspectable file views are read-only.
+---     Ordinary binary files use their default handler after confirmation.
 ---   * Unknown extensions are not rejected merely because they are unknown.
 ---   * Application bundles are never opened themselves; their parent directory
 ---     is shown in the system file manager instead.
@@ -56,9 +56,11 @@ require("url-open.highlights").ensure("opener")
 
 ---@class opener.PlanPrompt
 ---@field text string
+---@field host? string
+---@field target? string
 ---@field title? string
 ---@field warning? boolean
----@field info? boolean
+---@field unsafe_file? boolean
 ---@field default_answer url-open.Config.Opener.DefaultAnswer
 
 ---@class opener.PlanBase
@@ -89,6 +91,7 @@ require("url-open.highlights").ensure("opener")
 ---@field action "os"
 ---@field target string
 ---@field source_kind "url"|"file"|"directory"
+---@field prompt opener.PlanPrompt
 ---@field fallback? fun(): opener.Plan
 
 ---@alias opener.Plan opener.OSPlan|opener.ViewPlan|opener.TextPlan|opener.CancelledPlan
@@ -368,7 +371,7 @@ local function has_active_markup(data)
 	return false
 end
 
---- Binary signatures used only to set Neovim's 'binary' option for file views.
+--- Binary signatures used to choose a handler and protect binary file views.
 ---@type string[]
 local BINARY_SIGNATURES = {
 	"\137PNG\r\n\026\n", "\255\216\255", "GIF87a", "GIF89a",
@@ -437,9 +440,8 @@ local function is_binary(data)
 		return true
 	end
 
-	-- PDF/PostScript allow a short preamble before the identifying header.
-	local preamble = data:sub(1, 1024)
-	if preamble:find("%PDF-", 1, true) or preamble:find("%!PS", 1, true) then
+	-- PDF allows a short preamble before its identifying header.
+	if data:sub(1, 1024):find("%PDF-", 1, true) then
 		return true
 	end
 	for _, signature in ipairs(EXECUTABLE_SIGNATURES) do
@@ -460,7 +462,7 @@ local function is_binary(data)
 	return (#data < 256 and controls > 0) or controls > #data * 0.01
 end
 
---- Decide whether a local file must stay in Neovim instead of using its handler.
+--- Decide whether a text file must stay in url-open instead of using its handler.
 ---@param path string
 ---@param stat uv.fs_stat.result
 ---@param head string
@@ -468,61 +470,62 @@ end
 local function unsafe_reason(path, stat, head)
 	local ext = extension(path)
 	if has_executable_signature(head) then
-		return "file content starts with an executable or script signature"
+		return "This file appears to be an executable or script."
 	end
+	local preamble = head:sub(1, 1024)
 	for _, signature in ipairs(ACTIVE_CONTENT_SIGNATURES) do
 		if head:sub(1, #signature) == signature then
-			return "file content starts with a format that can contain active content"
+			return "This file format may contain active content."
 		end
 	end
 
-	local preamble = head:sub(1, 1024)
 	if preamble:find("%PDF-", 1, true) then
-		return "file contains a PDF header and may contain active actions"
+		return "PDF files can contain active actions or embedded scripts."
 	end
 	if preamble:find("%!PS", 1, true) then
-		return "file contains PostScript code and is not sent to an external interpreter"
+		return "PostScript files can contain executable instructions."
 	end
 	if has_active_markup(head) then
-		return "file content looks like active HTML, XML, SVG, or XSL markup"
+		return "This file appears to contain active web or XML content."
 	end
 	if not IS_WINDOWS and type(stat.mode) == "number"
 		and band(stat.mode, EXECUTE_PERMISSION_BITS) ~= 0
 	then
-		return "file has an execute permission bit"
+		return "This file is marked as executable."
 	end
 	if ext then
 		if EXECUTABLE_EXTENSIONS[ext] or WINDOWS_PATHEXT[ext] then
-			return "." .. ext .. " files can execute, install, or launch code"
+			return "Files with the ." .. ext .. " extension can run or install code."
 		end
 		if ACTIVE_CONTENT_EXTENSIONS[ext] then
-			return "." .. ext .. " files may contain active content, scripts, or macros"
+			return "Files with the ." .. ext .. " extension may contain active content or macros."
 		end
 	end
 end
 
 ---@param url string
----@return string
+---@return string description
+---@return string|nil host
 local function describe_url(url)
 	local lines = {}
 	local authority = url:match("^[%a][%w+%.%-]*://([^/?#]*)")
+	local host
 
 	if authority then
 		local at = authority:find("@", 1, true)
-		local host = at and authority:sub(at + 1) or authority
-
+		host = at and authority:sub(at + 1) or authority
 		lines[#lines + 1] = "Host: " .. printable(host)
 
 		if at then
-			lines[#lines + 1] = "Warning: URL contains user information before the destination host."
+			lines[#lines + 1] = "The address has extra text before the host. Check that it points to the site you expect."
 		end
 		if host:find("[\128-\255]") or host:lower():find("xn--", 1, true) then
-			lines[#lines + 1] = "Warning: Host contains non-ASCII or punycode characters."
+			lines[#lines + 1] = "The host uses non-ASCII or punycode characters. Make sure it is the site you expect."
 		end
 	end
 
 	lines[#lines + 1] = "Target: " .. printable(url)
-	return table.concat(lines, "\n")
+	return table.concat(lines, "\n"), host
 end
 
 -------------------------------------------------------------------------------
@@ -708,8 +711,10 @@ local function plan_url(url, scheme)
 		return {
 			action = "text",
 			text = url,
+			target = url,
+			source_kind = "url",
 			unsafe = true,
-			reason = "scheme '" .. printable(scheme) .. "' can carry code or privileged actions and is never launched",
+			reason = "This link can carry code or privileged actions.",
 		}
 	end
 
@@ -718,28 +723,38 @@ local function plan_url(url, scheme)
 	if (requires_authority and (not authority or not valid_authority(authority)))
 		or (authority ~= nil and authority ~= "" and not valid_authority(authority))
 	then
-		return { action = "text", text = url, reason = "URL has no valid host or authority" }
+		return { action = "text", text = url, target = url, source_kind = "url", reason = "This link does not have a valid host." }
 	end
 	if authority and authority:find("\\", 1, true) then
-		return { action = "text", text = url, reason = "URL contains a backslash in its authority" }
+		return { action = "text", text = url, target = url, source_kind = "url", reason = "This link contains an invalid character in its host." }
 	end
 
 	---@type opener.OSPlan
 	local plan = { action = "os", target = url, source_kind = "url" }
 	plan.fallback = function()
-		return { action = "text", text = url, reason = "no handler is available for this link" }
+		return {
+			action = "text",
+			text = url,
+			target = url,
+			source_kind = "url",
+			reason = "No application is available for this link.",
+		}
 	end
+	local description, host = describe_url(url)
 	if LINK_SCHEMES[scheme] then
 		plan.prompt = {
 			title = "OPEN LINK",
-			text = "Open this link with its default application?\n\n" .. describe_url(url),
+			text = "Open this link with its default application?\n\n" .. description,
+			host = host and printable(host) or nil,
+			target = printable(url),
 			default_answer = config.opener.default_answer,
 		}
 	else
 		plan.prompt = {
 			title = "OPEN EXTERNAL APP",
-			info = true,
-			text = "This custom link may launch an external application.\n\n" .. describe_url(url),
+			text = "This link may open an application on your computer.\n\n" .. description,
+			host = host and printable(host) or nil,
+			target = printable(url),
 			default_answer = config.opener.default_answer,
 		}
 	end
@@ -752,7 +767,7 @@ end
 ---@return string|nil reason
 local function file_url_to_path(url)
 	if url:find("%s") or url:find("\\", 1, true) then
-		return nil, "file URL contains whitespace or a backslash"
+		return nil, "This file link contains spaces or invalid characters."
 	end
 
 	local rest = url:sub(6)
@@ -760,7 +775,7 @@ local function file_url_to_path(url)
 	if rest:sub(1, 2) == "//" then
 		host, path = rest:match("^//([^/]*)(.*)$")
 		if host == nil then
-			return nil, "malformed file URL"
+			return nil, "This file link is malformed."
 		end
 		if IS_WINDOWS and host:match("^%a:$") then
 			host, path = "", "/" .. host .. path
@@ -769,32 +784,29 @@ local function file_url_to_path(url)
 		host, path = "", rest
 	end
 	if host ~= "" and host:lower() ~= "localhost" then
-		return nil, "file URL with a remote host is not accessed"
+		return nil, "Links to files on other computers are not supported."
 	end
 
 	path = path:gsub("[?#].*$", "")
 	if path == "" or path:sub(1, 1) ~= "/" then
-		return nil, "file URL has no absolute path"
+		return nil, "This file link does not point to an absolute path."
 	end
 
 	local percent = path:find("%", 1, true)
 	while percent do
 		local escape = path:sub(percent + 1, percent + 2)
 		if #escape ~= 2 or not escape:match("^%x%x$") then
-			return nil, "invalid percent-encoding in file URL"
+			return nil, "This file link contains invalid percent-encoding."
 		end
 		percent = path:find("%", percent + 3, true)
 	end
 
-	local ok, filename = pcall(uri_to_fname, "file://" .. path)
-	if not ok or type(filename) ~= "string" then
-		return nil, "invalid percent-encoding in file URL"
-	end
+	local filename = uri_to_fname("file://" .. path)
 	if filename:find("%c") then
-		return nil, "decoded file path contains control characters"
+		return nil, "This file link points to a path with unsupported characters."
 	end
 	if IS_WINDOWS and filename:match("^[\\/][\\/]" ) then
-		return nil, "network or device path is not accessed"
+		return nil, "For safety, network and device paths are not opened."
 	end
 	return filename
 end
@@ -850,6 +862,7 @@ local function os_plan(target, title, question, fallback, source_kind, revalidat
 		prompt = {
 			title = title,
 			text = question .. "\n\nTarget: " .. printable(target),
+			target = printable(target),
 			default_answer = config.opener.default_answer,
 		},
 	}
@@ -863,7 +876,7 @@ local function list_directory(dir)
 	local lines = { visible(dir) .. "/", "" }
 	local count, truncated = 0, false
 
-	local ok, scan_err = pcall(function()
+	local ok = pcall(function()
 		for name, kind, err in fs.dir(dir, { err = true }) do
 			if err then
 				error(err)
@@ -882,7 +895,7 @@ local function list_directory(dir)
 		end
 	end)
 	if not ok then
-		lines[#lines + 1] = "[directory listing failed: " .. printable(scan_err) .. "]"
+		lines[#lines + 1] = "Could not read this folder's contents. Check that you have permission to access it."
 		return table.concat(lines, "\n")
 	end
 
@@ -892,9 +905,9 @@ local function list_directory(dir)
 	vim.list_extend(lines, files)
 	if truncated then
 		lines[#lines + 1] = ""
-		lines[#lines + 1] = "[listing truncated at " .. MAX_DIRECTORY_ENTRIES .. " entries]"
+		lines[#lines + 1] = "More entries were omitted to keep this list manageable."
 	elseif #folders == 0 and #files == 0 then
-		lines[#lines + 1] = "[empty directory]"
+		lines[#lines + 1] = "This folder is empty."
 	end
 	return table.concat(lines, "\n")
 end
@@ -918,9 +931,9 @@ local function plan_directory(dir, stat)
 	return os_plan(
 		target,
 		"OPEN FOLDER",
-		"Open this folder in the system file manager?",
+		"Open this folder in the default file manager?",
 		function()
-			return text_plan(list_directory(dir), "folder shown as a text listing")
+			return text_plan(list_directory(dir), "url-open will show this folder as a list.")
 		end,
 		"directory",
 		function()
@@ -934,12 +947,12 @@ end
 ---@param stat uv.fs_stat.result
 ---@return opener.Plan
 local function plan_file(path, stat)
-	local head, opened_stat, read_err = read_file(path, TEXT_INSPECTION_BYTES)
+	local head, opened_stat = read_file(path, TEXT_INSPECTION_BYTES)
 	if not head or not opened_stat then
 		local plan = view_plan(
 			path,
 			stat.size,
-			"file could not be inspected safely" .. (read_err and (": " .. printable(read_err)) or ""),
+			"url-open could not safely inspect this file. It may be executable or contain active content.",
 			true,
 			true
 		)
@@ -955,7 +968,7 @@ local function plan_file(path, stat)
 		local plan = view_plan(
 			path,
 			opened_stat.size,
-			"file changed during inspection; shown in Neovim instead",
+			"This file changed while it was being checked.",
 			true,
 			is_binary(head)
 		)
@@ -968,9 +981,10 @@ local function plan_file(path, stat)
 	stat = opened_stat
 	local identity = file_identity(stat)
 	local fingerprint = vim.fn.sha256(head)
+	local binary = is_binary(head)
 	local reason = unsafe_reason(path, stat, head)
 	if reason then
-		local plan = view_plan(path, stat.size, "not sent to the OS: " .. reason, true, is_binary(head))
+		local plan = view_plan(path, stat.size, reason, true, binary)
 		plan.source_kind = "file"
 		plan.identity = identity
 		plan.fingerprint = fingerprint
@@ -982,31 +996,27 @@ local function plan_file(path, stat)
 		"OPEN FILE",
 		"Open this file with its default application?",
 		function()
-			local fallback = view_plan(
-				path,
-				stat.size,
-				"no external handler is available; opening the file in Neovim instead",
-				false,
-				is_binary(head)
-			)
+			local fallback
+			if binary then
+				local message = "No application is available to open this binary file."
+				fallback = text_plan(message, message)
+			else
+				fallback = view_plan(
+					path,
+					stat.size,
+					"No application could open this file.",
+					false,
+					false
+				)
+			end
+			fallback.target = path
 			fallback.source_kind = "file"
 			fallback.identity = identity
 			fallback.fingerprint = fingerprint
 			fallback.revalidate = function()
 				local fresh = plan_path(path)
-				if fresh.action == "os" and fresh.source_kind == "file" then
-					local view = view_plan(
-						fresh.target,
-						fresh.size,
-						"system handler failed; opening the file in Neovim instead",
-						false,
-					fresh.binary
-					)
-					view.source_kind = "file"
-					view.identity = fresh.identity
-					view.fingerprint = fresh.fingerprint
-					view.revalidate = fallback.revalidate
-					return view
+				if fresh.action == "os" and fresh.source_kind == "file" and fresh.fallback then
+					return fresh.fallback()
 				end
 				return fresh
 			end
@@ -1018,13 +1028,13 @@ local function plan_file(path, stat)
 		end,
 		identity,
 		fingerprint,
-		is_binary(head)
+		binary
 	)
 end
 
 plan_path = function(path)
 	if IS_WINDOWS and is_windows_special_path(path) then
-		return text_plan(path, "network or device path is not accessed")
+		return text_plan(path, "For safety, network and device paths are not opened.")
 	end
 
 	local normalized = fs.normalize(path)
@@ -1035,12 +1045,12 @@ plan_path = function(path)
 		if err:find("ENOENT", 1, true) or err:find("ENOTDIR", 1, true)
 			or err:find("no such file or directory", 1, true) or err:find("not a directory", 1, true)
 		then
-			return { action = "cancelled", target = normalized, reason = "path does not exist" }
+			return { action = "cancelled", target = normalized, reason = "This path does not exist." }
 		end
-		return text_plan(normalized, "cannot resolve path: " .. printable(err))
+		return text_plan(normalized, "url-open could not access this path. Check that it exists and that you have permission to read it.")
 	end
 	if real:find("%c") then
-		return text_plan(visible(real), "resolved path contains control characters; it is not opened")
+		return text_plan(visible(real), "This path contains characters that cannot be safely displayed or opened.")
 	end
 
 	local stat, stat_err = uv.fs_stat(real)
@@ -1049,9 +1059,9 @@ plan_path = function(path)
 		if err:find("ENOENT", 1, true) or err:find("ENOTDIR", 1, true)
 			or err:find("no such file or directory", 1, true) or err:find("not a directory", 1, true)
 		then
-			return { action = "cancelled", target = real, reason = "path does not exist" }
+			return { action = "cancelled", target = real, reason = "This path does not exist." }
 		end
-		return text_plan(real, "cannot inspect this path: " .. printable(err))
+		return text_plan(real, "url-open could not access this path. Check that it exists and that you have permission to read it.")
 	end
 
 	local plan
@@ -1061,8 +1071,8 @@ plan_path = function(path)
 		plan = plan_file(real, stat)
 	else
 		return text_plan(
-			real .. "\n\ntype: " .. tostring(stat.type) .. "\nsize: " .. tostring(stat.size),
-			"not a regular file (" .. tostring(stat.type) .. "); contents are not read"
+			real .. "\n\nType: " .. tostring(stat.type) .. "\nSize: " .. tostring(stat.size),
+			"This is a special filesystem item, not a regular file, so its contents will not be opened."
 		)
 	end
 
@@ -1078,25 +1088,25 @@ end
 ---@return opener.Plan
 function M.plan(input)
 	if type(input) ~= "string" then
-		return text_plan(inspect_input(input), "input is not a string")
+		return text_plan(inspect_input(input), "Please provide a URL or file path.")
 	end
 	if input == "" then
-		return text_plan("", "input is empty")
+		return text_plan("", "No URL or file path was provided.")
 	end
 	if #input > MAX_INPUT_LENGTH then
-		return text_plan(input:sub(1, MAX_INPUT_LENGTH) .. "...", "input is too long; display truncated")
+		return text_plan(input:sub(1, MAX_INPUT_LENGTH) .. "...", "This URL or file path is too long to display safely.")
 	end
 	if input:find("%c") then
-		return text_plan(input, "input contains control characters")
+		return text_plan(input, "This URL or file path contains unsupported control characters.")
 	end
 	if IS_WINDOWS and is_windows_special_path(input) then
-		return text_plan(input, "network or device path is not accessed")
+		return text_plan(input, "For safety, network and device paths are not opened.")
 	end
 
 	-- Protocol-relative links are treated as HTTPS, then validated below.
 	if input:sub(1, 2) == "//" then
 		if not input:match("^//[^/%?#\\%s]") then
-			return text_plan(input, "web URL has no valid host")
+			return text_plan(input, "This link does not have a valid host.")
 		end
 		input = "https:" .. input
 	end
@@ -1121,10 +1131,10 @@ function M.plan(input)
 	scheme = scheme:lower()
 	if scheme == "file" then
 		local path, reason = file_url_to_path(input)
-		return path and plan_path(path) or text_plan(input, reason or "invalid file URL")
+		return path and plan_path(path) or text_plan(input, reason or "This file link is invalid.")
 	end
 	if input:find("%s") or input:find("\\", 1, true) then
-		return text_plan(input, "URL contains whitespace or a backslash")
+		return text_plan(input, "This link contains spaces or invalid characters.")
 	end
 	return plan_url(input, scheme)
 end
@@ -1134,16 +1144,16 @@ end
 -------------------------------------------------------------------------------
 
 local NAMESPACE = api.nvim_create_namespace("opener")
+local UNSAFE_APP_WARNING = "Warning: The default application may run scripts or perform actions from this file."
 
 
 --- Create a read-only scratch buffer for URLs and non-file information.
 ---@param spec { lines: string[], banner?: string, warning?: boolean }
 ---@return boolean ok
 ---@return string|nil err
-local function show_scratch(spec)
+local function show_scratch_buffer(spec)
 	local buf = api.nvim_create_buf(false, true)
 	vim.bo[buf].buftype = "nofile"
-	vim.bo[buf].filetype = "url-open-ui"
 	vim.bo[buf].bufhidden = "wipe"
 	vim.bo[buf].modeline = false
 	vim.bo[buf].undolevels = -1
@@ -1151,7 +1161,7 @@ local function show_scratch(spec)
 	if spec.banner then
 		api.nvim_buf_set_extmark(buf, NAMESPACE, 0, 0, {
 			virt_lines = {
-				{ { "[ opener ] ", "UrlOpenFloatBanner" }, { printable(spec.banner), spec.warning and "UrlOpenFloatBannerWarning" or "UrlOpenFloatBanner" } },
+				{ { "[ opener ] ", "UrlOpenFloatBanner" }, { printable(spec.banner), spec.warning and "UrlOpenFloatWarning" or "UrlOpenFloatBanner" } },
 			},
 			virt_lines_above = true,
 		})
@@ -1162,9 +1172,9 @@ local function show_scratch(spec)
 	local ok, win = pcall(api.nvim_open_win, buf, true, { split = config.opener.split or "right" })
 	if not ok or win == 0 then
 		if api.nvim_buf_is_valid(buf) then
-			pcall(api.nvim_buf_delete, buf, { force = true })
+			api.nvim_buf_delete(buf, { force = true })
 		end
-		return false, ok and "Neovim could not create a split" or tostring(win)
+		return false, "url-open could not open a new window to show this content."
 	end
 	return true
 end
@@ -1174,7 +1184,7 @@ end
 ---@param plan opener.ViewPlan
 ---@return boolean ok
 ---@return string|nil err
-local function show_file_text(plan)
+local function show_file_buffer(plan)
 	local data, stat = read_file(plan.target, TEXT_INSPECTION_BYTES)
 	local expected_stat = stat
 	local binary = plan.binary == true
@@ -1182,27 +1192,27 @@ local function show_file_text(plan)
 		if (plan.identity and file_identity_changed(plan.identity, file_identity(stat)))
 			or (plan.fingerprint and vim.fn.sha256(data) ~= plan.fingerprint)
 		then
-			return false, "file changed after confirmation; refusing to open an unapproved version"
+			return false, "This file changed after you confirmed. For safety, it was not opened."
 		end
 		binary = binary or is_binary(data)
 	else
 		-- Inspection failure is fail-closed: only show a still-regular file, read-only.
 		expected_stat = uv.fs_stat(plan.target)
 		if not expected_stat or expected_stat.type ~= "file" then
-			return false, "file could not be inspected and is no longer a regular file"
+			return false, "This item is no longer a regular file, so it was not opened."
 		end
 		if plan.identity and file_identity_changed(plan.identity, file_identity(expected_stat)) then
-			return false, "file changed after confirmation; refusing to open an unverified version"
+			return false, "This file changed after you confirmed and could not be verified again. It was not opened."
 		end
 		binary = true
 	end
 
 	local buf = vim.fn.bufadd(plan.target)
 	if buf == 0 or not api.nvim_buf_is_valid(buf) then
-		return false, "Neovim could not create or find the file buffer"
+		return false, "url-open could not prepare this file to open."
 	end
 	if vim.bo[buf].buftype ~= "" then
-		return false, "the target path is already associated with a non-file buffer"
+		return false, "url-open cannot use this path because it is already associated with a special buffer."
 	end
 	vim.bo[buf].buflisted = true
 	vim.bo[buf].modeline = false
@@ -1214,21 +1224,21 @@ local function show_file_text(plan)
 	local ok, win = pcall(function()
 		vim.fn.bufload(buf)
 		if not api.nvim_buf_is_loaded(buf) then
-			error("Neovim did not load the file buffer")
+			error("url-open could not load the file buffer")
 		end
 
 		local loaded_stat = uv.fs_stat(plan.target)
 		if not loaded_stat or loaded_stat.type ~= "file" then
-			error("file disappeared while Neovim was loading it")
+			error("file disappeared while url-open was loading it")
 		end
 		if expected_stat and file_identity_changed(file_identity(expected_stat), file_identity(loaded_stat)) then
-			error("file changed while Neovim was loading it")
+			error("file changed while url-open was loading it")
 		end
 		return api.nvim_open_win(buf, true, { split = config.opener.split or "right" })
 	end)
 	vim.o.modelines, vim.o.exrc = old_modelines, old_exrc
 	if not ok or win == 0 then
-		return false, ok and "Neovim could not create a split" or tostring(win)
+		return false, "url-open could not open a new window for this file."
 	end
 
 	vim.bo[buf].modeline = false
@@ -1248,21 +1258,21 @@ end
 ---@return opener.Plan|nil result_plan
 local function execute(plan)
 	if plan.action == "os" then
-		local process, err = vim.ui.open(plan.target)
+		local process = vim.ui.open(plan.target)
 		if process then
 			return true, nil, plan
 		end
-		return false, err or "no system handler available", plan.fallback and plan.fallback() or nil
+		return false, "No application could open this target.", plan.fallback and plan.fallback() or nil
 	end
 	if plan.action == "view" then
-		return show_file_text(plan)
+		return show_file_buffer(plan)
 	end
 
 	local lines = vim.split(plan.text or "", "\n", { plain = true })
 	for i = 1, #lines do
 		lines[i] = visible(lines[i])
 	end
-	local shown, err = show_scratch({ lines = lines, banner = plan.reason, warning = plan.unsafe })
+	local shown, err = show_scratch_buffer({ lines = lines, banner = plan.reason, warning = plan.unsafe })
 	return shown, err, shown and plan or nil
 end
 
@@ -1271,7 +1281,7 @@ end
 -------------------------------------------------------------------------------
 
 ---@param prompt opener.PlanPrompt
----@param on_choice fun(accepted: boolean)
+---@param on_choice fun(choice: boolean|string)
 ---@return nil
 local function confirm(prompt, on_choice)
 	-- =========================================================================
@@ -1307,13 +1317,10 @@ local function confirm(prompt, on_choice)
 
 	local default_yes = prompt.default_answer == "yes"
 	local warning = prompt.warning == true
-	local info = prompt.info == true
 
 	local title = prompt.title or "CONFIRM ACTION"
-	local title_hl = warning and "UrlOpenFloatTitleWarning"
-		or (info and "UrlOpenFloatTitleInfo" or "UrlOpenFloatTitle")
-	local border_hl = warning and "UrlOpenFloatBorderWarning"
-		or (info and "UrlOpenFloatBorderInfo" or "UrlOpenFloatBorder")
+	local title_hl = warning and "UrlOpenFloatTitleWarning" or "UrlOpenFloatTitle"
+	local border_hl = warning and "UrlOpenFloatBorderWarning" or "UrlOpenFloatBorder"
 
 	-- =========================================================================
 	-- Buffer
@@ -1324,69 +1331,34 @@ local function confirm(prompt, on_choice)
 	vim.bo[buf].filetype = "url-open"
 	vim.bo[buf].bufhidden = "wipe"
 	vim.bo[buf].swapfile = false
-	vim.b[buf].url_open_opener = true
 
 	api.nvim_buf_set_lines(buf, 0, -1, false, lines)
 
-	-- Apply a highlight to a section of a buffer line.
 	local function mark(line, first, last, group)
-		if first >= last then
-			return
-		end
-
-		api.nvim_buf_set_extmark(buf, NAMESPACE, line, first, {
-			end_col = last,
-			hl_group = group,
-			priority = 120,
-		})
-	end
-
-	-- =========================================================================
-	-- Content highlighting
-	-- =========================================================================
-
-	local label_groups = {
-		Reason = "UrlOpenFloatLabel",
-		Host = "UrlOpenFloatLabel",
-		Target = "UrlOpenFloatLabel",
-		Handling = "UrlOpenFloatLabel",
-		Warning = "UrlOpenFloatWarning",
-	}
-
-	local function value_highlight(label, value)
-		if label == "Reason" then
-			return warning and "UrlOpenFloatWarning" or "UrlOpenFloatInfo"
-		elseif label == "Host" then
-			return "UrlOpenFloatUrl"
-		elseif label == "Target" then
-			return value:match("^[%a][%w+%.%-]*://")
-				and "UrlOpenFloatUrl" or "UrlOpenFloatPath"
-		elseif label == "Handling" then
-			return "UrlOpenFloatInfo"
-		elseif label == "Warning" then
-			return "UrlOpenFloatWarning"
+		if first < last then
+			api.nvim_buf_set_extmark(buf, NAMESPACE, line, first, {
+				end_col = last,
+				hl_group = group,
+				priority = 120,
+			})
 		end
 	end
 
 	for index, line in ipairs(body) do
 		local rendered = lines[index + 1]
-
-		if line:match("^WARNING:") then
+		if line:sub(1, 9) == "Warning: " then
 			mark(index, 2, #rendered, "UrlOpenFloatWarning")
-		else
-			local label = line:match("^(%w+):")
-
-			if label and label_groups[label] then
-				local first = 2
-				local last = first + #label + 1
-				local value = line:sub(#label + 3)
-
-				mark(index, first, last, label_groups[label])
-
-				local group = value_highlight(label, value)
-				if group then
-					mark(index, last + 1, #rendered, group)
-				end
+		end
+		local value
+		if line:sub(1, 6) == "Host: " then
+			value = prompt.host
+		elseif line:sub(1, 8) == "Target: " then
+			value = prompt.target
+		end
+		if value then
+			local first, last = rendered:find(value, 1, true)
+			if first then
+				mark(index, first - 1, last, "UrlOpenFloatLink")
 			end
 		end
 	end
@@ -1415,6 +1387,9 @@ local function confirm(prompt, on_choice)
 	add_action("Y", "Yes", default_yes)
 	add_action("N", "No", not default_yes)
 	add_action("Q", "Cancel", false)
+	if prompt.unsafe_file then
+		add_action("O", "Default app", false)
+	end
 
 	-- =========================================================================
 	-- Window
@@ -1444,7 +1419,7 @@ local function confirm(prompt, on_choice)
 		end
 
 		error(
-			opened and "Neovim could not create the confirmation window" or tostring(win),
+			opened and "url-open could not create the confirmation window" or tostring(win),
 			0
 		)
 	end
@@ -1463,7 +1438,7 @@ local function confirm(prompt, on_choice)
 	vim.wo[win].scrolloff = 1
 
 	vim.wo[win].winhighlight = table.concat({
-		"Normal:UrlOpenFloat",
+		"Normal:NormalFloat",
 		"FloatBorder:" .. border_hl,
 		"FloatTitle:" .. title_hl,
 		"FloatFooter:UrlOpenFloatFooter",
@@ -1475,7 +1450,7 @@ local function confirm(prompt, on_choice)
 
 	local active = true
 
-	local function choose(accepted)
+	local function choose(choice)
 		if not active then
 			return
 		end
@@ -1490,7 +1465,7 @@ local function confirm(prompt, on_choice)
 			api.nvim_buf_delete(buf, { force = true })
 		end
 
-		on_choice(accepted)
+		on_choice(choice)
 	end
 
 	-- Closing the window without choosing always means rejection.
@@ -1523,19 +1498,15 @@ local function confirm(prompt, on_choice)
 		choose(false)
 	end
 
-	local default = function()
-		choose(default_yes)
+	vim.keymap.set("n", "y", yes, opts)
+	vim.keymap.set("n", "n", no, opts)
+	vim.keymap.set("n", "q", no, opts)
+	vim.keymap.set("n", "<Esc>", no, opts)
+	vim.keymap.set("n", "<C-c>", no, opts)
+	if prompt.unsafe_file then
+		vim.keymap.set("n", "o", function() choose("os") end, opts)
 	end
-
-	for _, key in ipairs({ "y", "Y" }) do
-		vim.keymap.set("n", key, yes, opts)
-	end
-
-	for _, key in ipairs({ "n", "N", "q", "Q", "<Esc>", "<C-c>" }) do
-		vim.keymap.set("n", key, no, opts)
-	end
-
-	vim.keymap.set("n", "<CR>", default, opts)
+	vim.keymap.set("n", "<CR>", function() choose(default_yes) end, opts)
 end
 
 -------------------------------------------------------------------------------
@@ -1548,52 +1519,45 @@ end
 ---@return opener.PlanPrompt
 local function prompt_for_plan(plan, label, changed)
 	local prefix = changed
-		and "The target changed after the previous confirmation. Review the updated details.\n\n"
+		and "This target changed since you last reviewed it. Please check the updated details.\n\n"
 		or ""
 
 	if plan.action == "os" and plan.prompt then
 		return {
 			title = plan.prompt.title,
+			host = plan.prompt.host,
+			target = plan.prompt.target,
 			warning = plan.prompt.warning,
-			info = plan.prompt.info,
 			text = prefix .. plan.prompt.text,
 			default_answer = plan.prompt.default_answer,
 		}
 	end
 
 	if plan.action == "view" then
-		local reason = plan.reason or "the file could not be verified"
-		local heading = plan.unsafe
-			and "WARNING: This file will not be sent to an external application."
-			or "The default application could not open this file."
-		local handling = plan.binary
-			and "Handling: Read-only binary buffer in Neovim."
-			or "Handling: Normal editable file buffer in Neovim."
+		local reason = plan.reason or "url-open could not verify this file."
+		local unsafe_file = plan.unsafe == true and plan.source_kind == "file"
 		return {
 			title = plan.unsafe and "SECURITY WARNING" or "OPEN IN NEOVIM",
 			warning = plan.unsafe,
-			info = not plan.unsafe,
-			text = prefix .. heading
-				.. "\n\nReason: " .. printable(reason)
-				.. "\n\n" .. handling
+			unsafe_file = unsafe_file,
+			text = prefix .. printable(reason)
 				.. "\n\nTarget: " .. printable(plan.target or label)
-				.. "\n\nOpen this file in Neovim?",
+				.. (unsafe_file
+					and "\n\nOpen in Neovim? Press O to use the default application.\n\n" .. UNSAFE_APP_WARNING
+					or "\n\nOpen this file in Neovim?"),
+			target = printable(plan.target or label),
 			default_answer = config.opener.default_answer,
 		}
 	end
 
-	local reason = plan.reason or "the target could not be validated"
-	local heading = plan.unsafe
-		and "WARNING: This target will not be sent to a system handler."
-		or "This target will not be sent to a system handler."
+	local reason = plan.reason or "url-open could not verify this target."
 	return {
 		title = plan.unsafe and "BLOCKED TARGET" or "SHOW AS TEXT",
 		warning = plan.unsafe == true,
-		info = plan.unsafe ~= true,
-		text = prefix .. heading
-			.. "\n\nReason: " .. printable(reason)
+		text = prefix .. printable(reason)
 			.. "\n\nTarget: " .. printable(plan.target or label)
-			.. "\n\nShow this information in Neovim?",
+			.. "\n\nShow this information with url-open?",
+		target = printable(plan.target or label),
 		default_answer = config.opener.default_answer,
 	}
 end
@@ -1606,7 +1570,7 @@ local function revalidate_plan(plan)
 	end
 	local ok, fresh = pcall(plan.revalidate)
 	if not ok or type(fresh) ~= "table" then
-		return text_plan(plan.target or "", "target could not be revalidated safely; no system handler was invoked")
+		return text_plan(plan.target or "", "url-open could not verify this target again.")
 	end
 	return fresh
 end
@@ -1630,6 +1594,44 @@ local function plan_changed(before, after)
 	end
 	return before.identity ~= nil and after.identity ~= nil
 		and file_identity_changed(before.identity, after.identity)
+end
+
+---@param plan opener.ViewPlan
+---@return opener.OSPlan
+local function unsafe_system_plan(plan)
+	local target = plan.target
+	local system_plan = os_plan(
+		target,
+		"OPEN WITH DEFAULT APPLICATION",
+		printable(plan.reason or "This file may contain active content.")
+			.. "\n\n" .. UNSAFE_APP_WARNING
+			.. "\n\nOpen this file with the default application?",
+		function()
+			return plan
+		end,
+		"file",
+		function()
+			local fresh = plan_path(target)
+			if fresh.action == "cancelled" then
+				return fresh
+			end
+			if fresh.action == "view" and fresh.source_kind == "file"
+				and fresh.target == target and fresh.fingerprint == plan.fingerprint
+				and fresh.identity and plan.identity
+				and not file_identity_changed(plan.identity, fresh.identity)
+			then
+				return unsafe_system_plan(fresh)
+			end
+			return fresh
+		end,
+		plan.identity,
+		plan.fingerprint,
+		plan.binary
+	)
+	system_plan.unsafe = true
+	system_plan.prompt.warning = true
+	system_plan.prompt.default_answer = "no"
+	return system_plan
 end
 
 -------------------------------------------------------------------------------
@@ -1663,51 +1665,60 @@ function M.open(input, on_done)
 
 	-- Confirmations are asynchronous; protect callbacks that resume later.
 	---@param prompt opener.PlanPrompt
-	---@param callback fun(accepted: boolean)
+	---@param callback fun(choice: boolean|string)
 	local function ask(prompt, callback)
-		local ok, err = pcall(confirm, prompt, function(accepted)
-			local continued, continue_err = pcall(callback, accepted)
+		local ok, err = pcall(confirm, prompt, function(choice)
+			local continued, continue_err = pcall(callback, choice)
 			if not continued then
-				finish("error", "opener: " .. printable(continue_err))
+				finish("error", "url-open could not complete this request: " .. printable(continue_err))
 			end
 		end)
 		if not ok then
-			finish("error", "opener: " .. printable(err))
+			finish("error", "url-open could not show the confirmation window: " .. printable(err))
 		end
 	end
 
 	local ok, plan = pcall(M.plan, input)
 	if not ok then
-		finish("error", "opener: " .. printable(plan))
+		finish("error", "url-open could not safely check this target: " .. printable(plan))
 		return
 	end
 
 	local label = printable(plan.target or (type(input) == "string" and input or inspect_input(input)))
 	if plan.action == "cancelled" then
-		finish("cancelled", "Cancelled: path does not exist: " .. label)
+		finish("cancelled", "Could not find this path: " .. label)
 		return
+	end
+
+	local run_approved
+
+	local function continue_choice(choice_plan, choice, retries)
+		if choice == "os" then
+			---@cast choice_plan opener.ViewPlan
+			run_approved(unsafe_system_plan(choice_plan), retries)
+		elseif choice == true then
+			run_approved(choice_plan, retries)
+		else
+			finish("cancelled", "Opening cancelled: " .. label)
+		end
 	end
 
 	---@param approved opener.Plan
 	---@param retries integer
-	local function run_approved(approved, retries)
+	run_approved = function(approved, retries)
 		local current = revalidate_plan(approved)
 		if current.action == "cancelled" then
-			finish("cancelled", "Cancelled: path no longer exists: " .. label)
+			finish("cancelled", "This path no longer exists: " .. label)
 			return
 		end
 
 		if plan_changed(approved, current) then
 			if retries >= MAX_REVALIDATION_RETRIES then
-				finish("error", "Target kept changing during confirmation; no handler was invoked: " .. label)
+				finish("error", "This target kept changing while you were reviewing it, so nothing was opened: " .. label)
 				return
 			end
-			ask(prompt_for_plan(current, label, true), function(accepted)
-				if accepted then
-					run_approved(current, retries + 1)
-				else
-					finish("cancelled", "Cancelled after target changed: " .. label)
-				end
+			ask(prompt_for_plan(current, label, true), function(choice)
+				continue_choice(current, choice, retries + 1)
 			end)
 			return
 		end
@@ -1717,20 +1728,16 @@ function M.open(input, on_done)
 			-- Detect a change between the last validation and the final file read.
 			local fresh = revalidate_plan(current)
 			if fresh.action == "cancelled" then
-				finish("cancelled", "Cancelled: path no longer exists: " .. label)
+				finish("cancelled", "This path no longer exists: " .. label)
 				return
 			end
 			if plan_changed(current, fresh) then
 				if retries >= MAX_REVALIDATION_RETRIES then
-					finish("error", "Target kept changing while opening; no further action was taken: " .. label)
+					finish("error", "This target kept changing while it was being opened, so no further action was taken: " .. label)
 					return
 				end
-				ask(prompt_for_plan(fresh, label, true), function(accepted)
-					if accepted then
-						run_approved(fresh, retries + 1)
-					else
-						finish("cancelled", "Cancelled after target changed: " .. label)
-					end
+				ask(prompt_for_plan(fresh, label, true), function(choice)
+					continue_choice(fresh, choice, retries + 1)
 				end)
 				return
 			end
@@ -1738,35 +1745,27 @@ function M.open(input, on_done)
 
 		if not opened and result_plan then
 			-- Falling back to Neovim is a separate action and needs approval.
-			ask(prompt_for_plan(result_plan, label, false), function(accepted)
-				if accepted then
-					run_approved(result_plan, retries)
-				else
-					finish("cancelled", "Cancelled fallback: " .. label)
-				end
+			ask(prompt_for_plan(result_plan, label, false), function(choice)
+				continue_choice(result_plan, choice, retries)
 			end)
 			return
 		end
 		if not opened then
-			finish("error", "Failed to open " .. label .. (open_err and (": " .. printable(open_err)) or ""))
+			finish("error", "Could not open " .. label .. (open_err and (": " .. printable(open_err)) or "."))
 			return
 		end
 
 		local actual = result_plan or current
 		if actual.action == "os" then
-			finish("ok", "Opened with system handler: " .. label)
+			finish("ok", "Opened with the default application: " .. label)
 		else
 			local suffix = actual.reason and (" (" .. actual.reason .. ")") or ""
-			finish("text", "Opened in Neovim: " .. label .. suffix)
+			finish("text", "Shown by url-open: " .. label .. suffix)
 		end
 	end
 
-	ask(prompt_for_plan(plan, label, false), function(accepted)
-		if accepted then
-			run_approved(plan, 0)
-		else
-			finish("cancelled", "Cancelled: " .. label)
-		end
+	ask(prompt_for_plan(plan, label, false), function(choice)
+		continue_choice(plan, choice, 0)
 	end)
 end
 

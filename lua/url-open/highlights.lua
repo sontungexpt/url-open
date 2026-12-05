@@ -15,21 +15,14 @@ local M = {}
 -- diagnostic highlight namespaces. `default = true` respects user overrides.
 local PALETTE = {
     opener = {
-        UrlOpenFloat = { link = "NormalFloat" },
         UrlOpenFloatBorder = { link = "FloatBorder" },
-        UrlOpenFloatBorderInfo = { fg = "#758F91" },
         UrlOpenFloatBorderWarning = { fg = "#B58E5D" },
         UrlOpenFloatTitle = { link = "FloatTitle" },
-        UrlOpenFloatTitleInfo = { fg = "#A9C0C0", bg = "#24231F", bold = true },
         UrlOpenFloatTitleWarning = { fg = "#D8AD70", bg = "#24231F", bold = true },
-        UrlOpenFloatLabel = { fg = "#A9A49A", bold = true },
-        UrlOpenFloatInfo = { fg = "#BBC5C0" },
-        UrlOpenFloatWarning = { fg = "#D8AD70" },
-        UrlOpenFloatUrl = { fg = "#91B5BF", underline = true },
-        UrlOpenFloatPath = { fg = "#B0BE9A" },
         UrlOpenFloatFooter = { link = "FloatFooter" },
+        UrlOpenFloatLink = { fg = "#91B5BF" },
         UrlOpenFloatBanner = { fg = "#A6AAA0" },
-        UrlOpenFloatBannerWarning = { fg = "#D8AD70", bold = true },
+        UrlOpenFloatWarning = { fg = "#D8AD70", bold = true },
     },
     links = {
         UrlOpenLink = { underline = true },

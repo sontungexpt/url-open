@@ -81,6 +81,13 @@ require("url-open").setup({
     -- Enabled by default; set to `false` if you prefer your own mapping.
     native_mapping = true,
 
+    -- Opener confirmation window and default choice.
+    opener = {
+        split = "right",           -- where content opens inside Neovim
+        confirm = true,           -- retained for compatibility; confirmation is always required
+        default_answer = "no",    -- preselected answer: "yes" or "no"
+    },
+
     -- Highlight groups. Both are defined with `default = true`, so your
     -- colorscheme wins. Set `enabled = false` to hide that style.
     highlight = {
@@ -313,6 +320,28 @@ separator to make it explicit.
 
 A plain-text reference with an example of every supported format is in
 [`docs/supported-formats.txt`](./docs/supported-formats.txt).
+
+## Opening and safety
+
+Every URL or path requires confirmation before it is opened. The prompt shows
+the action and a `Target` value; URLs with a host also show `Host`. The default
+choice is **No**. Set `opener.default_answer = "yes"` to preselect **Yes**, or
+`"no"` to keep **No** preselected. The confirmation cannot be disabled;
+`opener.confirm` is retained for compatibility and does not change this.
+
+Safe links and files are passed to `vim.ui.open` after confirmation. Files
+identified as executable or active content, and files that cannot be safely
+inspected, are shown by `url-open` instead. This includes unsafe PDFs; binary
+files are read-only when shown in a buffer. Ordinary binary files such as PNGs
+go to the default system application after confirmation, since their contents
+are not useful as editor text. If no system application can open an ordinary
+binary file, `url-open` displays a message instead of its raw contents.
+For an unsafe file, `Y` opens it in `url-open`; the additional `O` choice opens
+it with the default application. `N` or `Q` cancels, and Enter follows the
+configured default answer. Choosing the default application rechecks the file
+before opening it.
+`opener.split` controls where content shown by `url-open` opens (`"left"`,
+`"right"`, `"above"`, or `"below"`).
 
 ## Cursor matching
 

@@ -210,8 +210,6 @@ M.is_excluded = function(bufnr)
     local buftype = api.nvim_get_option_value("buftype", { buf = bufnr })
     local filetype = api.nvim_get_option_value("filetype", { buf = bufnr })
 
-    -- Opener UI buffers use a dedicated filetype on top of Neovim's supported
-    -- `nofile` buftype. This exclusion is independent of user configuration.
     if buftype == "nofile" and filetype == "url-open" then return true end
 
     if excluded.buftypes

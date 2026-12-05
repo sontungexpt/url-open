@@ -1281,9 +1281,6 @@ function M.open_url_under_cursor()
 		if status == "error" then
 			logger.error(message)
 		elseif status == "cancelled" then
-			-- Cancellation is not an error.
-			return
-		else
 			logger.info(message)
 		end
 	end)
