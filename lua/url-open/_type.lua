@@ -56,12 +56,10 @@
 ---@field active url-open.Config.Highlight the link the cursor would open
 
 ---@alias url-open.Config.Opener.SplitDirection "left"|"right"|"above"|"below"
----@alias url-open.Config.Opener.DefaultAnswer "yes"|"no"
-
 ---@class url-open.Config.Opener
 ---@field split? url-open.Config.Opener.SplitDirection Where Neovim views open; defaults to right.
----@field confirm? boolean Confirm before opening ordinary links, files, and directories with the OS.
----@field default_answer? url-open.Config.Opener.DefaultAnswer Preselected answer for every confirmation.
+---@field confirm? boolean Retained for compatibility; confirmation is always required.
+---@field default_yes? boolean Preselect Yes when true, or No when false.
 
 ---@class url-open.Config
 ---@field exact_cursor_match boolean true: pick a link only when the cursor is on it; false: fall back to the nearest link to the right, then the last one on the row

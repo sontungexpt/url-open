@@ -27,7 +27,7 @@
 ---   sandboxing for hostile files.
 ---
 --- USAGE
----   require("url-open").setup({ opener = { split = "right", default_answer = "no" } })
+---   require("url-open").setup({ opener = { split = "right", default_yes = false } })
 ---   require("opener").open("https://neovim.io")
 
 local uv = vim.uv
@@ -61,7 +61,7 @@ require("url-open.highlights").ensure("opener")
 ---@field title? string
 ---@field warning? boolean
 ---@field unsafe_file? boolean
----@field default_answer url-open.Config.Opener.DefaultAnswer
+---@field default_yes boolean
 
 ---@class opener.PlanBase
 ---@field target? string
@@ -729,8 +729,26 @@ local function plan_url(url, scheme)
 		return { action = "text", text = url, target = url, source_kind = "url", reason = "This link contains an invalid character in its host." }
 	end
 
+	local description, host = describe_url(url)
+	local is_standard_link = LINK_SCHEMES[scheme]
+	local title = is_standard_link and "OPEN LINK" or "OPEN EXTERNAL APP"
+	local question = is_standard_link
+		and "Open this link with its default application?"
+		or "This link may open an application on your computer."
+
 	---@type opener.OSPlan
-	local plan = { action = "os", target = url, source_kind = "url" }
+	local plan = {
+		action = "os",
+		target = url,
+		source_kind = "url",
+		prompt = {
+			title = title,
+			text = question .. "\n\n" .. description,
+			host = host and printable(host) or nil,
+			target = printable(url),
+			default_yes = config.opener.default_yes,
+		},
+	}
 	plan.fallback = function()
 		return {
 			action = "text",
@@ -738,24 +756,6 @@ local function plan_url(url, scheme)
 			target = url,
 			source_kind = "url",
 			reason = "No application is available for this link.",
-		}
-	end
-	local description, host = describe_url(url)
-	if LINK_SCHEMES[scheme] then
-		plan.prompt = {
-			title = "OPEN LINK",
-			text = "Open this link with its default application?\n\n" .. description,
-			host = host and printable(host) or nil,
-			target = printable(url),
-			default_answer = config.opener.default_answer,
-		}
-	else
-		plan.prompt = {
-			title = "OPEN EXTERNAL APP",
-			text = "This link may open an application on your computer.\n\n" .. description,
-			host = host and printable(host) or nil,
-			target = printable(url),
-			default_answer = config.opener.default_answer,
 		}
 	end
 	return plan
@@ -863,7 +863,7 @@ local function os_plan(target, title, question, fallback, source_kind, revalidat
 			title = title,
 			text = question .. "\n\nTarget: " .. printable(target),
 			target = printable(target),
-			default_answer = config.opener.default_answer,
+			default_yes = config.opener.default_yes,
 		},
 	}
 end
@@ -1315,7 +1315,7 @@ local function confirm(prompt, on_choice)
 	local row = math.max(0, math.floor((vim.o.lines - vim.o.cmdheight - height - 2) / 2))
 	local col = math.max(0, math.floor((vim.o.columns - width - 2) / 2))
 
-	local default_yes = prompt.default_answer == "yes"
+	local default_yes = prompt.default_yes
 	local warning = prompt.warning == true
 
 	local title = prompt.title or "CONFIRM ACTION"
@@ -1528,7 +1528,7 @@ local function prompt_for_plan(plan, label, changed)
 			target = plan.prompt.target,
 			warning = plan.prompt.warning,
 			text = prefix .. plan.prompt.text,
-			default_answer = plan.prompt.default_answer,
+			default_yes = plan.prompt.default_yes,
 		}
 	end
 
@@ -1545,7 +1545,7 @@ local function prompt_for_plan(plan, label, changed)
 					and "\n\nOpen in Neovim? Press O to use the default application.\n\n" .. UNSAFE_APP_WARNING
 					or "\n\nOpen this file in Neovim?"),
 			target = printable(plan.target or label),
-			default_answer = config.opener.default_answer,
+			default_yes = config.opener.default_yes,
 		}
 	end
 
@@ -1557,7 +1557,7 @@ local function prompt_for_plan(plan, label, changed)
 			.. "\n\nTarget: " .. printable(plan.target or label)
 			.. "\n\nShow this information with url-open?",
 		target = printable(plan.target or label),
-		default_answer = config.opener.default_answer,
+		default_yes = config.opener.default_yes,
 	}
 end
 
@@ -1629,7 +1629,7 @@ local function unsafe_system_plan(plan)
 	)
 	system_plan.unsafe = true
 	system_plan.prompt.warning = true
-	system_plan.prompt.default_answer = "no"
+	system_plan.prompt.default_yes = false
 	return system_plan
 end
 
@@ -1642,7 +1642,7 @@ end
 --- on_done is called exactly once with:
 ---   "ok"        handed to the system handler
 ---   "text"      shown in Neovim
----   "cancelled" declined or path does not exist
+---   "cancelled" declined
 ---   "error"     no safe display/open operation could be completed
 ---@param input any URL or path
 ---@param on_done? opener.DoneCallback

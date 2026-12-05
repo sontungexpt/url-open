@@ -26,7 +26,7 @@ local config = {
     opener = {
         split = "right",
         confirm = true,
-        default_answer = "no",
+        default_yes = false,
     },
 
     highlight = {

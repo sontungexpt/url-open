@@ -83,7 +83,7 @@ require("url-open").setup({
     opener = {
         split = "right",           -- "left", "right", "above", or "below"
         confirm = true,            -- confirmation is always required
-        default_answer = "no",    -- preselected answer: "yes" or "no"
+        default_yes = false,     -- true preselects Yes; false preselects No
     },
 
     -- Highlight groups. Both are defined with `default = true`, so your
@@ -307,8 +307,8 @@ A plain-text reference with an example of every supported format is in
 ## Opening and safety
 
 Before opening a URL or path, `url-open` asks for confirmation. Press `y` to
-continue or `n` to cancel. Enter uses `opener.default_answer`, which defaults
-to `"no"`; set it to `"yes"` to make **Yes** the preselected choice.
+continue or `n` to cancel. Enter uses `opener.default_yes`, which defaults
+to `false`; set it to `true` to make **Yes** the preselected choice.
 Confirmation is always required.
 
 Files that may run code or contain active content show a warning. Press `y` to
