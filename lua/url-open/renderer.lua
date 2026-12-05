@@ -1,40 +1,12 @@
-local pairs = pairs
 local api = vim.api
 
-
-local nvim_set_hl = api.nvim_set_hl
 local nvim_buf_set_extmark = api.nvim_buf_set_extmark
 local nvim_buf_clear_namespace = api.nvim_buf_clear_namespace
 
 --- @class url-open.Renderer
 local M = {}
 
---- @type table<string, vim.api.keyset.highlight>
-local BUILTIN_HIGHLIGHT_GROUPS = {
-    UrlOpenLink = { underline = true, default = true },
-    UrlOpenLinkActive = {
-        fg = "#9DB6C8",
-        sp = "#7893A8",
-        ctermfg = 110,
-        underline = true,
-        default = true,
-    },
-}
-
---- Define a built-in highlight group the first time rendering needs it.
-local function define_builtin_group()
-    for name, attrs in pairs(BUILTIN_HIGHLIGHT_GROUPS) do
-        nvim_set_hl(0, name, attrs)
-    end
-end
-
-define_builtin_group()
-
-api.nvim_create_autocmd("ColorScheme", {
-    group = api.nvim_create_augroup("__url-open-renderer__", { clear = true }),
-    callback = define_builtin_group,
-})
-
+require("url-open.highlights").ensure("links")
 
 --- Clear viewport links in a buffer range.
 ---
