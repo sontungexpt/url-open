@@ -19,7 +19,7 @@
 ---   Opener UI groups use the shared lazy url-open.highlights manager.
 ---   Its single palette is activated only when a confirmation UI is displayed.
 ---   Override groups with nvim_set_hl(), for example:
----   vim.api.nvim_set_hl(0, "UrlOpenUITitle", { fg = "#D8D2C7", bold = true })
+---   vim.api.nvim_set_hl(0, "UrlOpenFloatTitle", { fg = "#D8D2C7", bold = true })
 ---
 --- TRUST BOUNDARY
 ---   This is a practical denylist, not a sandbox. Normal autocmds, plugins,
@@ -1142,6 +1142,8 @@ local NAMESPACE = api.nvim_create_namespace("opener")
 ---@return string|nil err
 local function show_scratch(spec)
 	local buf = api.nvim_create_buf(false, true)
+	vim.bo[buf].buftype = "nofile"
+	vim.bo[buf].filetype = "url-open-ui"
 	vim.bo[buf].bufhidden = "wipe"
 	vim.bo[buf].modeline = false
 	vim.bo[buf].undolevels = -1
@@ -1149,7 +1151,7 @@ local function show_scratch(spec)
 	if spec.banner then
 		api.nvim_buf_set_extmark(buf, NAMESPACE, 0, 0, {
 			virt_lines = {
-				{ { "[ opener ] ", "UrlOpenUIBanner" }, { printable(spec.banner), spec.warning and "UrlOpenUIBannerWarning" or "UrlOpenUIBanner" } },
+				{ { "[ opener ] ", "UrlOpenFloatBanner" }, { printable(spec.banner), spec.warning and "UrlOpenFloatBannerWarning" or "UrlOpenFloatBanner" } },
 			},
 			virt_lines_above = true,
 		})
@@ -1272,6 +1274,9 @@ end
 ---@param on_choice fun(accepted: boolean)
 ---@return nil
 local function confirm(prompt, on_choice)
+	-- =========================================================================
+	-- Layout
+	-- =========================================================================
 
 	local body = vim.split(prompt.text, "\n", { plain = true })
 	local max_width = math.max(1, math.min(76, vim.o.columns - 4))
@@ -1283,77 +1288,104 @@ local function confirm(prompt, on_choice)
 
 	local width = math.min(max_width, math.max(math.min(54, max_width), longest + 6))
 	local text_width = math.max(1, width - 4)
-	local lines, wrapped = { "" }, 0
+
+	local lines = { "" }
+	local wrapped = 0
 
 	for _, line in ipairs(body) do
 		local display_width = vim.fn.strdisplaywidth(line) + 2
 		wrapped = wrapped + math.max(1, math.ceil(display_width / text_width))
 		lines[#lines + 1] = "  " .. line
 	end
+
 	lines[#lines + 1] = ""
 
 	local height_limit = math.max(1, math.min(20, vim.o.lines - vim.o.cmdheight - 6))
 	local height = math.min(height_limit, wrapped + 2)
 	local row = math.max(0, math.floor((vim.o.lines - vim.o.cmdheight - height - 2) / 2))
 	local col = math.max(0, math.floor((vim.o.columns - width - 2) / 2))
+
 	local default_yes = prompt.default_answer == "yes"
 	local warning = prompt.warning == true
 	local info = prompt.info == true
+
 	local title = prompt.title or "CONFIRM ACTION"
-	local title_hl = warning and "UrlOpenUITitleWarning" or (info and "UrlOpenUITitleInfo" or "UrlOpenUITitle")
-	local border_hl = warning and "UrlOpenUIBorderWarning" or (info and "UrlOpenUIBorderInfo" or "UrlOpenUIBorder")
+	local title_hl = warning and "UrlOpenFloatTitleWarning"
+		or (info and "UrlOpenFloatTitleInfo" or "UrlOpenFloatTitle")
+	local border_hl = warning and "UrlOpenFloatBorderWarning"
+		or (info and "UrlOpenFloatBorderInfo" or "UrlOpenFloatBorder")
+
+	-- =========================================================================
+	-- Buffer
+	-- =========================================================================
 
 	local buf = api.nvim_create_buf(false, true)
+
+	vim.bo[buf].filetype = "url-open"
 	vim.bo[buf].bufhidden = "wipe"
 	vim.bo[buf].swapfile = false
+	vim.b[buf].url_open_opener = true
+
 	api.nvim_buf_set_lines(buf, 0, -1, false, lines)
 
+	-- Apply a highlight to a section of a buffer line.
 	local function mark(line, first, last, group)
-		if first < last then
-			api.nvim_buf_set_extmark(buf, NAMESPACE, line, first, {
-				end_col = last,
-				hl_group = group,
-				priority = 120,
-			})
+		if first >= last then
+			return
+		end
+
+		api.nvim_buf_set_extmark(buf, NAMESPACE, line, first, {
+			end_col = last,
+			hl_group = group,
+			priority = 120,
+		})
+	end
+
+	-- =========================================================================
+	-- Content highlighting
+	-- =========================================================================
+
+	local label_groups = {
+		Reason = "UrlOpenFloatLabel",
+		Host = "UrlOpenFloatLabel",
+		Target = "UrlOpenFloatLabel",
+		Handling = "UrlOpenFloatLabel",
+		Warning = "UrlOpenFloatWarning",
+	}
+
+	local function value_highlight(label, value)
+		if label == "Reason" then
+			return warning and "UrlOpenFloatWarning" or "UrlOpenFloatInfo"
+		elseif label == "Host" then
+			return "UrlOpenFloatUrl"
+		elseif label == "Target" then
+			return value:match("^[%a][%w+%.%-]*://")
+				and "UrlOpenFloatUrl" or "UrlOpenFloatPath"
+		elseif label == "Handling" then
+			return "UrlOpenFloatInfo"
+		elseif label == "Warning" then
+			return "UrlOpenFloatWarning"
 		end
 	end
 
-	local label_groups = {
-		Reason = "UrlOpenUILabel",
-		Host = "UrlOpenUILabel",
-		Target = "UrlOpenUILabel",
-		Handling = "UrlOpenUILabel",
-		Warning = "UrlOpenUIWarning",
-	}
-
 	for index, line in ipairs(body) do
 		local rendered = lines[index + 1]
+
 		if line:match("^WARNING:") then
-			mark(index, 2, #rendered, "UrlOpenUIWarning")
+			mark(index, 2, #rendered, "UrlOpenFloatWarning")
 		else
-			local label = line:match("^(Reason):") or line:match("^(Host):")
-				or line:match("^(Target):") or line:match("^(Handling):")
-				or line:match("^(Warning):")
-			if label then
+			local label = line:match("^(%w+):")
+
+			if label and label_groups[label] then
 				local first = 2
 				local last = first + #label + 1
+				local value = line:sub(#label + 3)
+
 				mark(index, first, last, label_groups[label])
 
-				local value_group
-				if label == "Reason" then
-					value_group = warning and "UrlOpenUIWarning" or "UrlOpenUIInfo"
-				elseif label == "Host" then
-					value_group = "UrlOpenUIUrl"
-				elseif label == "Target" then
-					value_group = line:sub(#label + 3):match("^[%a][%w+%.%-]*://")
-						and "UrlOpenUIUrl" or "UrlOpenUIPath"
-				elseif label == "Handling" then
-					value_group = "UrlOpenUIInfo"
-				elseif label == "Warning" then
-					value_group = "UrlOpenUIWarning"
-				end
-				if value_group then
-					mark(index, last + 1, #rendered, value_group)
+				local group = value_highlight(label, value)
+				if group then
+					mark(index, last + 1, #rendered, group)
 				end
 			end
 		end
@@ -1362,21 +1394,31 @@ local function confirm(prompt, on_choice)
 	vim.bo[buf].modifiable = false
 	vim.bo[buf].readonly = true
 
-	local footer
-	if width >= 62 then
-		footer = {
-			{ " Y ", "UrlOpenUIKeyYes" }, { "Confirm", "UrlOpenUIFooter" },
-			{ "  N ", "UrlOpenUIKeyNo" }, { "Decline", "UrlOpenUIFooter" },
-			{ "  Q/Esc ", "UrlOpenUIKeyCancel" }, { "Cancel", "UrlOpenUIFooter" },
-			{ "  Enter ", "UrlOpenUIKeyDefault" }, { "Default", "UrlOpenUIFooter" },
-		}
-	else
-		footer = {
-			{ " Y ", "UrlOpenUIKeyYes" }, { "Yes", "UrlOpenUIFooter" },
-			{ "  N ", "UrlOpenUIKeyNo" }, { "No", "UrlOpenUIFooter" },
-			{ "  Q/Esc ", "UrlOpenUIKeyCancel" }, { "Cancel", "UrlOpenUIFooter" },
+	-- =========================================================================
+	-- Footer
+	-- =========================================================================
+
+	local footer = {}
+
+	local function add_action(key, label, is_default)
+		if #footer > 0 then
+			footer[#footer + 1] = { "  ", "UrlOpenFloatFooter" }
+		end
+
+		local display_key = is_default and ("[" .. key .. "]") or key
+		footer[#footer + 1] = {
+			display_key .. " " .. label,
+			"UrlOpenFloatFooter",
 		}
 	end
+
+	add_action("Y", "Yes", default_yes)
+	add_action("N", "No", not default_yes)
+	add_action("Q", "Cancel", false)
+
+	-- =========================================================================
+	-- Window
+	-- =========================================================================
 
 	local opened, win = pcall(api.nvim_open_win, buf, true, {
 		relative = "editor",
@@ -1389,18 +1431,22 @@ local function confirm(prompt, on_choice)
 		focusable = true,
 		zindex = 60,
 		title = {
-			{ warning and "  !  " or (info and "  i  " or "  "), title_hl },
 			{ title, title_hl },
 		},
 		title_pos = "center",
 		footer = footer,
 		footer_pos = "center",
 	})
+
 	if not opened or win == 0 then
 		if api.nvim_buf_is_valid(buf) then
 			api.nvim_buf_delete(buf, { force = true })
 		end
-		error(opened and "Neovim could not create the confirmation window" or tostring(win), 0)
+
+		error(
+			opened and "Neovim could not create the confirmation window" or tostring(win),
+			0
+		)
 	end
 
 	vim.wo[win].wrap = true
@@ -1415,29 +1461,39 @@ local function confirm(prompt, on_choice)
 	vim.wo[win].list = false
 	vim.wo[win].foldenable = false
 	vim.wo[win].scrolloff = 1
+
 	vim.wo[win].winhighlight = table.concat({
-		"Normal:UrlOpenUINormal",
+		"Normal:UrlOpenFloat",
 		"FloatBorder:" .. border_hl,
 		"FloatTitle:" .. title_hl,
-		"FloatFooter:UrlOpenUIFooter",
+		"FloatFooter:UrlOpenFloatFooter",
 	}, ",")
 
+	-- =========================================================================
+	-- Choice handling
+	-- =========================================================================
+
 	local active = true
+
 	local function choose(accepted)
 		if not active then
 			return
 		end
+
 		active = false
+
 		if api.nvim_win_is_valid(win) then
 			api.nvim_win_close(win, true)
 		end
+
 		if api.nvim_buf_is_valid(buf) then
 			api.nvim_buf_delete(buf, { force = true })
 		end
+
 		on_choice(accepted)
 	end
 
-	-- Closing the float by any route is a rejection, including :q and UI close.
+	-- Closing the window without choosing always means rejection.
 	api.nvim_create_autocmd("WinClosed", {
 		pattern = tostring(win),
 		once = true,
@@ -1449,17 +1505,36 @@ local function confirm(prompt, on_choice)
 		end,
 	})
 
-	local opts = { buffer = buf, nowait = true, silent = true }
-	local yes = function() choose(true) end
-	local no = function() choose(false) end
-	local default = function() choose(default_yes) end
+	-- =========================================================================
+	-- Keymaps
+	-- =========================================================================
+
+	local opts = {
+		buffer = buf,
+		nowait = true,
+		silent = true,
+	}
+
+	local yes = function()
+		choose(true)
+	end
+
+	local no = function()
+		choose(false)
+	end
+
+	local default = function()
+		choose(default_yes)
+	end
 
 	for _, key in ipairs({ "y", "Y" }) do
 		vim.keymap.set("n", key, yes, opts)
 	end
+
 	for _, key in ipairs({ "n", "N", "q", "Q", "<Esc>", "<C-c>" }) do
 		vim.keymap.set("n", key, no, opts)
 	end
+
 	vim.keymap.set("n", "<CR>", default, opts)
 end
 
