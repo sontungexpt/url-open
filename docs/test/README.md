@@ -27,56 +27,52 @@ also exercises the special GitHub parser gate for `.zshrc` files.
 
 ## Valid cases
 
-| Fixture | Parser | Expected valid matches |
-| --- | --- | --- |
-| [`urls.txt`](urls.txt) | `urls` | Any `scheme://`, supported opaque schemes, file URL variants, SCP subdomains/digits/hyphens, bare `www.` and email links, context gated protocol relative URLs, angle autolinks, quoted URLs, comma splitting, UTF-8 text and CJK stop punctuation |
-| [`paths.txt`](paths.txt) | `path` | All platforms: `~/projects/url-open/README.md`, `/tmp/url-open.log`, `"~/My Documents/report.pdf"`. Windows only: `C:/Users/me/file.txt`, `%USERPROFILE%\Documents\notes.txt`, `\\server\share\file.txt` |
-| [`github/.zshrc`](github/.zshrc) | `github` | `'owner/repository'`, `"another-owner/another.repository"`, `'owner/repository.git'` |
-| [`npm/package.json`](npm/package.json) | `npm` | `react`, `@scope/package`, `typescript`, `react-dom`, `fsevents`, `nested-package` |
-| [`brew/Brewfile`](brew/Brewfile) | `brew` | `brew "git"`, `brew "ripgrep"`, `cask "firefox"` |
-| [`cargo/Cargo.toml`](cargo/Cargo.toml) | `cargo` | `serde`, `tokio`, `pretty_assertions`, `anyhow`, `libc`, `openssl` |
-| [`rubygems/Gemfile`](rubygems/Gemfile) | `rubygems` | `gem "rails"`, `gem 'rspec'`, `gem("rubocop")` |
-| [`docker/Dockerfile`](docker/Dockerfile) | `docker` | `ubuntu:24.04`, `nginx:1.25`, `example/web-app:2.0`, the Ubuntu digest, `golang:1.23` |
-| [`pypi/requirements-dev.txt`](pypi/requirements-dev.txt) | `pypi` | `requests`, `httpx`, `pytest`, `urllib3` |
-| [`pypi/pyproject.toml`](pypi/pyproject.toml) | `pypi` | `requests`, `packaging`, `pytest` |
-| [`pypi/Pipfile`](pypi/Pipfile) | `pypi` | `requests`, `httpx`, `pytest` |
-| [`go/go.mod`](go/go.mod) | `go` | `github.com/pkg/errors`, `golang.org/x/tools`, `github.com/stretchr/testify` |
-| [`composer/composer.json`](composer/composer.json) | `composer` | `laravel/framework`, `guzzlehttp/guzzle`, `phpunit/phpunit` |
-| [`nuget/Example.csproj`](nuget/Example.csproj) | `nuget` | `Newtonsoft.Json`, `Serilog`, `FluentAssertions` |
-| [`nuget/packages.config`](nuget/packages.config) | `nuget` | `Newtonsoft.Json`, `NUnit` |
-| [`maven/pom.xml`](maven/pom.xml) | `maven` | `org.apache.commons:commons-lang3`, `org.junit.jupiter:junit-jupiter` |
-| [`gradle/build.gradle`](gradle/build.gradle) | `gradle` | `com.google.guava:guava`, `org.junit.jupiter:junit-jupiter`, `com.android.tools.build:gradle` |
-| [`gradle/build.gradle.kts`](gradle/build.gradle.kts) | `gradle` | `org.jetbrains.kotlin:kotlin-stdlib`, `org.junit.jupiter:junit-jupiter` |
-| [`gradle-catalog/libs.versions.toml`](gradle-catalog/libs.versions.toml) | `gradle_catalog` | `com.google.guava:guava`, `org.apache.commons:commons-lang3`, `com.android.application`, `org.jetbrains.kotlin.jvm` |
-| [`nix/flake.nix`](nix/flake.nix) | `nix` | `github:NixOS/nixpkgs`, `gitlab:example/project`, `sourcehut:~example/project`, `nixpkgs#hello` |
-| [`nix/flake.lock`](nix/flake.lock) | `nix` | The `NixOS`/`nixpkgs` GitHub node |
+| Fixture                                                                  | Parser           | Expected valid matches                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------ | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`urls.txt`](urls.txt)                                                   | `urls`           | Any `scheme://`, supported opaque schemes, file URL variants, SCP subdomains/digits/hyphens, bare `www.` and email links, context gated protocol relative URLs, angle autolinks, quoted URLs, comma splitting, UTF-8 text and CJK stop punctuation |
+| [`paths.txt`](paths.txt)                                                 | `path`           | All platforms: `~/projects/url-open/README.md`, `/tmp/url-open.log`, `"~/My Documents/report.pdf"`. Windows only: `C:/Users/me/file.txt`, `%USERPROFILE%\Documents\notes.txt`, `\\server\share\file.txt`                                           |
+| [`github/.zshrc`](github/.zshrc)                                         | `github`         | `'owner/repository'`, `"another-owner/another.repository"`, `'owner/repository.git'`                                                                                                                                                               |
+| [`npm/package.json`](npm/package.json)                                   | `npm`            | `react`, `@scope/package`, `typescript`, `react-dom`, `fsevents`, `nested-package`                                                                                                                                                                 |
+| [`brew/Brewfile`](brew/Brewfile)                                         | `brew`           | `brew "git"`, `brew "ripgrep"`, `cask "firefox"`                                                                                                                                                                                                   |
+| [`cargo/Cargo.toml`](cargo/Cargo.toml)                                   | `cargo`          | `serde`, `tokio`, `pretty_assertions`, `anyhow`, `libc`, `openssl`                                                                                                                                                                                 |
+| [`rubygems/Gemfile`](rubygems/Gemfile)                                   | `rubygems`       | `gem "rails"`, `gem 'rspec'`, `gem("rubocop")`                                                                                                                                                                                                     |
+| [`docker/Dockerfile`](docker/Dockerfile)                                 | `docker`         | `ubuntu:24.04`, `nginx:1.25`, `example/web-app:2.0`, the Ubuntu digest, `golang:1.23`                                                                                                                                                              |
+| [`pypi/requirements-dev.txt`](pypi/requirements-dev.txt)                 | `pypi`           | `requests`, `httpx`, `pytest`, `urllib3`                                                                                                                                                                                                           |
+| [`pypi/pyproject.toml`](pypi/pyproject.toml)                             | `pypi`           | `requests`, `packaging`, `pytest`                                                                                                                                                                                                                  |
+| [`pypi/Pipfile`](pypi/Pipfile)                                           | `pypi`           | `requests`, `httpx`, `pytest`                                                                                                                                                                                                                      |
+| [`go/go.mod`](go/go.mod)                                                 | `go`             | `github.com/pkg/errors`, `golang.org/x/tools`, `github.com/stretchr/testify`                                                                                                                                                                       |
+| [`composer/composer.json`](composer/composer.json)                       | `composer`       | `laravel/framework`, `guzzlehttp/guzzle`, `phpunit/phpunit`                                                                                                                                                                                        |
+| [`nuget/Example.csproj`](nuget/Example.csproj)                           | `nuget`          | `Newtonsoft.Json`, `Serilog`, `FluentAssertions`                                                                                                                                                                                                   |
+| [`nuget/packages.config`](nuget/packages.config)                         | `nuget`          | `Newtonsoft.Json`, `NUnit`                                                                                                                                                                                                                         |
+| [`maven/pom.xml`](maven/pom.xml)                                         | `maven`          | `org.apache.commons:commons-lang3`, `org.junit.jupiter:junit-jupiter`                                                                                                                                                                              |
+| [`gradle/build.gradle`](gradle/build.gradle)                             | `gradle`         | `com.google.guava:guava`, `org.junit.jupiter:junit-jupiter`, `com.android.tools.build:gradle`                                                                                                                                                      |
+| [`gradle/build.gradle.kts`](gradle/build.gradle.kts)                     | `gradle`         | `org.jetbrains.kotlin:kotlin-stdlib`, `org.junit.jupiter:junit-jupiter`                                                                                                                                                                            |
+| [`gradle-catalog/libs.versions.toml`](gradle-catalog/libs.versions.toml) | `gradle_catalog` | `com.google.guava:guava`, `org.apache.commons:commons-lang3`, `com.android.application`, `org.jetbrains.kotlin.jvm`                                                                                                                                |
+| [`nix/flake.nix`](nix/flake.nix)                                         | `nix`            | `github:NixOS/nixpkgs`, `gitlab:example/project`, `sourcehut:~example/project`, `nixpkgs#hello`                                                                                                                                                    |
+| [`nix/flake.lock`](nix/flake.lock)                                       | `nix`            | The `NixOS`/`nixpkgs` GitHub node                                                                                                                                                                                                                  |
 
 ## Invalid or ignored cases
 
-| Fixture | Expected invalid/ignored match |
-| --- | --- |
-| [`urls.txt`](urls.txt) | `example.com/path`, unknown opaque `foo:bar`, XML/C++ looking angle text, malformed data URLs, no-target scheme prefixes, malformed email and empty-host angle links, protocol relative URLs without an allowed preceding character |
-| [`paths.txt`](paths.txt) | `foo/bar`, `www.example.com/path` |
-| [`github/.zshrc`](github/.zshrc) | `"not a repository URL"` |
-| [`npm/package.json`](npm/package.json) | Root property `name` and its value |
-| [`brew/Brewfile`](brew/Brewfile) | `tap "homebrew/core"` |
-| [`cargo/Cargo.toml`](cargo/Cargo.toml) | `[package]` metadata and its `name`/`version` values |
-| [`rubygems/Gemfile`](rubygems/Gemfile) | `source "https://rubygems.org"` as a gem declaration |
-| [`docker/Dockerfile`](docker/Dockerfile) | `ghcr.io/example/other:latest` |
-| [`pypi/requirements-dev.txt`](pypi/requirements-dev.txt) | `python_version >= "3.11"` |
-| [`pypi/pyproject.toml`](pypi/pyproject.toml) | Project `name` and metadata outside dependency arrays |
-| [`pypi/Pipfile`](pypi/Pipfile) | `[[source]]` and its URL |
-| [`go/go.mod`](go/go.mod) | `module example.com/fixture` and `go 1.23` |
-| [`composer/composer.json`](composer/composer.json) | Top-level `description` metadata |
-| [`nuget/Example.csproj`](nuget/Example.csproj) | The XML-commented `Commented.Package` reference |
-| [`nuget/packages.config`](nuget/packages.config) | XML declaration and `<packages>` container |
-| [`maven/pom.xml`](maven/pom.xml) | `<description>Non-coordinate XML text</description>` |
-| [`gradle/build.gradle`](gradle/build.gradle) | `"not a coordinate"` |
-| [`gradle/build.gradle.kts`](gradle/build.gradle.kts) | `"not a coordinate"` |
-| [`gradle-catalog/libs.versions.toml`](gradle-catalog/libs.versions.toml) | `guava = "33.2.1-jre"` and `kotlin = "2.0.0"` under `[versions]` |
-| [`nix/flake.nix`](nix/flake.nix) | Ordinary local Nix identifiers such as `self` and `nixpkgs.legacyPackages...` |
-| [`nix/flake.lock`](nix/flake.lock) | `"nodes"`, `"locked"`, and other non-GitHub metadata |
-
-The fixtures are examples, not complete project files. See
-[`../supported-formats.txt`](../supported-formats.txt) for the complete
-supported-format reference and expected URL mappings.
+| Fixture                                                                  | Expected invalid/ignored match                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`urls.txt`](urls.txt)                                                   | `example.com/path`, unknown opaque `foo:bar`, XML/C++ looking angle text, malformed data URLs, no-target scheme prefixes, malformed email and empty-host angle links, protocol relative URLs without an allowed preceding character |
+| [`paths.txt`](paths.txt)                                                 | `foo/bar`, `www.example.com/path`                                                                                                                                                                                                   |
+| [`github/.zshrc`](github/.zshrc)                                         | `"not a repository URL"`                                                                                                                                                                                                            |
+| [`npm/package.json`](npm/package.json)                                   | Root property `name` and its value                                                                                                                                                                                                  |
+| [`brew/Brewfile`](brew/Brewfile)                                         | `tap "homebrew/core"`                                                                                                                                                                                                               |
+| [`cargo/Cargo.toml`](cargo/Cargo.toml)                                   | `[package]` metadata and its `name`/`version` values                                                                                                                                                                                |
+| [`rubygems/Gemfile`](rubygems/Gemfile)                                   | `source "https://rubygems.org"` as a gem declaration                                                                                                                                                                                |
+| [`docker/Dockerfile`](docker/Dockerfile)                                 | `ghcr.io/example/other:latest`                                                                                                                                                                                                      |
+| [`pypi/requirements-dev.txt`](pypi/requirements-dev.txt)                 | `python_version >= "3.11"`                                                                                                                                                                                                          |
+| [`pypi/pyproject.toml`](pypi/pyproject.toml)                             | Project `name` and metadata outside dependency arrays                                                                                                                                                                               |
+| [`pypi/Pipfile`](pypi/Pipfile)                                           | `[[source]]` and its URL                                                                                                                                                                                                            |
+| [`go/go.mod`](go/go.mod)                                                 | `module example.com/fixture` and `go 1.23`                                                                                                                                                                                          |
+| [`composer/composer.json`](composer/composer.json)                       | Top-level `description` metadata                                                                                                                                                                                                    |
+| [`nuget/Example.csproj`](nuget/Example.csproj)                           | The XML-commented `Commented.Package` reference                                                                                                                                                                                     |
+| [`nuget/packages.config`](nuget/packages.config)                         | XML declaration and `<packages>` container                                                                                                                                                                                          |
+| [`maven/pom.xml`](maven/pom.xml)                                         | `<description>Non-coordinate XML text</description>`                                                                                                                                                                                |
+| [`gradle/build.gradle`](gradle/build.gradle)                             | `"not a coordinate"`                                                                                                                                                                                                                |
+| [`gradle/build.gradle.kts`](gradle/build.gradle.kts)                     | `"not a coordinate"`                                                                                                                                                                                                                |
+| [`gradle-catalog/libs.versions.toml`](gradle-catalog/libs.versions.toml) | `guava = "33.2.1-jre"` and `kotlin = "2.0.0"` under `[versions]`                                                                                                                                                                    |
+| [`nix/flake.nix`](nix/flake.nix)                                         | Ordinary local Nix identifiers such as `self` and `nixpkgs.legacyPackages...`                                                                                                                                                       |
+| [`nix/flake.lock`](nix/flake.lock)                                       | `"nodes"`, `"locked"`, and other non-GitHub metadata                                                                                                                                                                                |
