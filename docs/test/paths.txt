@@ -1,6 +1,5 @@
 # VALID CASES (all platforms)
 ~/projects/url-open/README.md
-~root/notes.txt
 /tmp/url-open.log
 /home/user/docs/report.pdf
 ./lua/url-open/init.lua
@@ -12,6 +11,9 @@ dir/sub/file.txt
 `~/My Documents/report.pdf`
 $HOME/projects/url-open
 ${XDG_CONFIG_HOME}/nvim/init.lua
+
+# You have to change root to your username for this to work
+~root/notes.txt
 
 # WINDOWS-ONLY CASES
 ~\\Documents\\notes.txt
