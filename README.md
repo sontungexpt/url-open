@@ -85,7 +85,7 @@ require("url-open").setup({
         default_yes = false,     -- true preselects Yes; false preselects No
     },
 
-    -- Highlight groups. Both are defined with `default = true`, so your
+    -- Highlight groups. Defined lazily with `default = true`, so your
     -- colorscheme wins. Set `enabled = false` to hide that style.
     highlight = {
         link   = { enabled = true, hl_group = "UrlOpenLink" },
@@ -354,15 +354,17 @@ The active highlight always shows the link that will open.
 
 ## Highlights
 
-Two highlight groups are used:
+### Inline links
+
+Two highlight groups are used for detected links:
 
 | Group | Meaning | Default style |
 | --- | --- | --- |
 | `UrlOpenLink` | every detected link | underline, colorscheme foreground |
 | `UrlOpenLinkActive` | the link the cursor would open | soft blue-gray (`#9DB6C8`, cterm 110) with `#7893A8` underline |
 
-They are defined with `default = true`, so your colorscheme wins. To style them
-yourself:
+They are defined lazily with `default = true`, so your colorscheme wins. To
+style them yourself:
 
 ```lua
 vim.api.nvim_set_hl(0, "UrlOpenLink", { fg = "#7aa2f7", underline = true })
@@ -382,6 +384,32 @@ require("url-open").setup({
 
 Set `enabled = false` on `link` or `active` to hide that highlight. Detection
 and opening still work.
+
+### Opener UI
+
+The confirmation window uses these groups:
+
+| Group | Purpose | Default style |
+| --- | --- | --- |
+| `UrlOpenFloatBorder` | normal window border | links to `FloatBorder` |
+| `UrlOpenFloatBorderWarning` | warning window border | `#B58E5D` |
+| `UrlOpenFloatTitle` | normal window title | links to `FloatTitle` |
+| `UrlOpenFloatTitleWarning` | warning window title | `#D8AD70` on `#24231F`, bold |
+| `UrlOpenFloatFooter` | action keys and labels | links to `FloatFooter` |
+| `UrlOpenFloatLink` | `Host:` and `Target:` values | `#91B5BF` |
+| `UrlOpenFloatBanner` | informational banner text | `#A6AAA0` |
+| `UrlOpenFloatWarning` | warning text | `#D8AD70`, bold |
+
+These groups are defined with `default = true` too. Override any of them
+directly:
+
+```lua
+vim.api.nvim_set_hl(0, "UrlOpenFloatBorderWarning", { fg = "#E0A458" })
+vim.api.nvim_set_hl(0, "UrlOpenFloatLink", { fg = "#7aa2f7", bold = true })
+```
+
+All groups are activated only when their feature is first used and are restored
+after a `ColorScheme` change.
 
 ## Parsers
 
@@ -787,8 +815,9 @@ require("url-open").setup({
 })
 ```
 
-Highlight groups are defined with `default = true`, so your colorscheme wins.
-To style them yourself:
+Inline link groups are defined with `default = true`, so your colorscheme
+wins. See [Highlights](#highlights) for the opener UI groups. To style them
+yourself:
 ```lua
 vim.api.nvim_set_hl(0, "UrlOpenLink", { fg = "#7aa2f7", underline = true })
 vim.api.nvim_set_hl(0, "UrlOpenLinkActive", { fg = "#ff9e64", bold = true, underline = true })
