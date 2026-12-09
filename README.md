@@ -1,6 +1,6 @@
 # url-open
 
-Open URLs and local paths from Neovim without netrw. Put the cursor on a link and press `gx` (or a mapping of your own). `url-open` asks before opening the target in your default application or in Neovim.
+Open URLs, local paths, and package references from Neovim without netrw. Put the cursor on a link and press `gx` (or a mapping of your own). `url-open` highlights detected targets as you type, understands manifests from npm, PyPI, Cargo, RubyGems, Go, Composer, NuGet, Maven/Gradle, Docker, Nix, and GitHub, and asks before opening the target in your default application or in Neovim.
 
 Easy to use, easy to configure, easy to extend.
 
