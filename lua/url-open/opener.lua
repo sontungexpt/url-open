@@ -1150,6 +1150,13 @@ end
 local NAMESPACE = api.nvim_create_namespace("opener")
 local UNSAFE_APP_WARNING = "Warning: The default application may run scripts or perform actions from this file."
 
+-- User-facing action keys. These are the single source of truth for the
+-- confirmation keymaps, footer labels, and inline instructions so the prompt
+-- always shows the exact, case-sensitive key that is bound.
+local KEY_YES = "y"
+local KEY_NO = "n"
+local KEY_DEFAULT_APP = "O"
+
 
 --- Create a read-only scratch buffer for URLs and non-file information.
 ---@param spec { lines: string[], banner?: string, warning?: boolean }
@@ -1388,10 +1395,10 @@ local function confirm(prompt, on_choice)
 		}
 	end
 
-	add_action("Y", "Yes", default_yes)
-	add_action("N", "No", not default_yes)
+	add_action(KEY_YES, "Yes", default_yes)
+	add_action(KEY_NO, "No", not default_yes)
 	if prompt.unsafe_file then
-		add_action("O", "Default app", false)
+		add_action(KEY_DEFAULT_APP, "Default app", false)
 	end
 
 	-- =========================================================================
@@ -1501,13 +1508,13 @@ local function confirm(prompt, on_choice)
 		choose(false)
 	end
 
-	vim.keymap.set("n", "y", yes, opts)
-	vim.keymap.set("n", "n", no, opts)
+	vim.keymap.set("n", KEY_YES, yes, opts)
+	vim.keymap.set("n", KEY_NO, no, opts)
 	vim.keymap.set("n", "q", no, opts)
 	vim.keymap.set("n", "<Esc>", no, opts)
 	vim.keymap.set("n", "<C-c>", no, opts)
 	if prompt.unsafe_file then
-		vim.keymap.set("n", "o", function() choose("os") end, opts)
+		vim.keymap.set("n", KEY_DEFAULT_APP, function() choose("os") end, opts)
 	end
 	vim.keymap.set("n", "<CR>", function() choose(default_yes) end, opts)
 end
@@ -1546,7 +1553,10 @@ local function prompt_for_plan(plan, label, changed)
 			text = prefix .. printable(reason)
 				.. "\n\nTarget: " .. printable(plan.target or label)
 				.. (unsafe_file
-					and "\n\nOpen in Neovim? Press O to use the default application.\n\n" .. UNSAFE_APP_WARNING
+					and "\n\nOpen in Neovim? Press "
+						.. KEY_DEFAULT_APP
+						.. " to use the default application.\n\n"
+						.. UNSAFE_APP_WARNING
 					or "\n\nOpen this file in Neovim?"),
 			target = printable(plan.target or label),
 			default_yes = config.opener.default_yes,

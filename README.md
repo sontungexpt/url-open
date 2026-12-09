@@ -313,7 +313,7 @@ targets, press `y` to continue or `n` to cancel. Enter uses
 (`opener.confirm` is retained for compatibility and cannot disable it).
 
 Files that may run code or contain active content show a warning. Press `y` to
-view the file in Neovim or `o` to open it with your default application, which
+view the file in Neovim or `O` to open it with your default application, which
 may run code or perform actions from the file. Binary files shown in Neovim are
 read-only. Other binary files, such as PNG images, open with the default
 application after confirmation. `opener.split` chooses where files shown in
