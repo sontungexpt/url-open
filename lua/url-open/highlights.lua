@@ -35,15 +35,19 @@ local PALETTE = {
     },
 }
 
+local load_palette = function (palette)
+    for name, colors in pairs(palette) do
+        colors.default = true
+        api.nvim_set_hl(0, name, colors)
+    end
+end
+
 local active = {}
 api.nvim_create_autocmd("ColorScheme", {
     group = api.nvim_create_augroup("url-open.highlights", { clear = true }),
     callback = function()
         for section in pairs(active) do
-            for name, colors in pairs(PALETTE[section]) do
-                colors.default = true
-                api.nvim_set_hl(0, name, colors)
-            end
+            load_palette(PALETTE[section])
         end
     end,
 })
@@ -55,11 +59,7 @@ function M.ensure(section)
         return
     end
     active[section] = true
-
-    for name, colors in pairs(PALETTE[section]) do
-        colors.default = true
-        api.nvim_set_hl(0, name, colors)
-    end
+    load_palette(PALETTE[section])
 end
 
 

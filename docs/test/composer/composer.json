@@ -2,10 +2,10 @@
   "_invalid_fixture_metadata": "not a package declaration",
   "description": "fixture metadata",
   "require": {
-    "laravel/framework": "^11.0",
-    "guzzlehttp/guzzle": "^7.0"
+    "laravel/framework": "^13.46.0",
+    "guzzlehttp/guzzle": "^8.6.4"
   },
   "require-dev": {
-    "phpunit/phpunit": "^11.0"
+    "phpunit/phpunit": "^13.5.2"
   }
 }
