@@ -23,6 +23,7 @@ local config = {
     native_mapping = true,
 
     opener = {
+        enabled = true,
         split = "right",
         confirm = true,
         default_yes = false,

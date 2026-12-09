@@ -80,6 +80,7 @@ require("url-open").setup({
 
     -- Opening behavior.
     opener = {
+        enabled = true,          -- false skips confirmation and opens with vim.ui.open
         split = "right",         -- "left", "right", "above", or "below"
         confirm = true,          -- retained for compatibility; confirmation is always required
         default_yes = false,     -- true preselects Yes; false preselects No
@@ -242,8 +243,9 @@ Explicit URL schemes and `www.` links are detected. Bare host names such as
 
 ### Local paths
 
-Local paths are detected in any file. Before opening a path, `url-open` asks
-for confirmation and opens it in your default application or in Neovim. The
+Local paths are detected in any file. By default, before opening a path,
+`url-open` asks for confirmation and opens it in your default application or in
+Neovim. The
 plugin also finds paths in HTML/XML resource attributes (`src`, `href`,
 `poster`, `data`, `action`, `formaction`, `cite`, `background`, `longdesc`,
 `manifest`, `xlink:href`) and in quoted strings that contain spaces.
@@ -305,11 +307,22 @@ For manual parser fixtures and expected valid/invalid matches, see
 
 ## Opening and safety
 
-Before opening a URL or path, `url-open` asks for confirmation. For normal
-targets, press `y` to continue or `n` to cancel. Enter uses
+By default, before opening a URL or path, `url-open` asks for confirmation. For
+normal targets, press `y` to continue or `n` to cancel. Enter uses
 `opener.default_yes`, which defaults to `false`; set it to `true` to make
 **Yes** the preselected choice. Confirmation is always required
 (`opener.confirm` is retained for compatibility and cannot disable it).
+
+To bypass the confirmation and safety checks entirely, set
+`opener.enabled = false`. Targets are then passed straight to `vim.ui.open`.
+This is faster, but it opens every detected target without review, so only use
+it for buffers you trust:
+
+```lua
+require("url-open").setup({
+    opener = { enabled = false },
+})
+```
 
 Files that may run code or contain active content show a warning. Press `y` to
 view the file in Neovim or `O` to open it with your default application, which

@@ -53,8 +53,9 @@
 
 ---@alias url-open.Config.Opener.SplitDirection "left"|"right"|"above"|"below"
 ---@class url-open.Config.Opener
+---@field enabled? boolean Open directly with `vim.ui.open`, skipping confirmation and safety checks; defaults to true.
 ---@field split? url-open.Config.Opener.SplitDirection Where Neovim views open; defaults to right.
----@field confirm? boolean Retained for compatibility; confirmation is always required.
+---@field confirm? boolean Retained for compatibility; confirmation is always required when the opener is enabled.
 ---@field default_yes? boolean Preselect Yes when true, or No when false.
 
 ---@class url-open.Config

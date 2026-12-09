@@ -1271,6 +1271,17 @@ function M.open_url_under_cursor()
         return
     end
 
+    -- Opt out of the safe opener: hand the target straight to vim.ui.open.
+    if config.opener.enabled == false then
+        local ok, handle, err = pcall(vim.ui.open, url)
+        if not ok then
+            logger.error("Could not open " .. url .. ": " .. tostring(handle))
+        elseif not handle and err then
+            logger.error("Could not open " .. url .. ": " .. tostring(err))
+        end
+        return
+    end
+
     -- Delegate all opening and safety decisions to the safe opener.
     -- It may complete asynchronously when confirmation is required.
     require("url-open.opener").open(url, function(status, message)
