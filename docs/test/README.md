@@ -30,7 +30,7 @@ also exercises the special GitHub parser gate for `.zshrc` files.
 | Fixture | Parser | Expected valid matches |
 | --- | --- | --- |
 | [`urls.txt`](urls.txt) | `urls` | Any `scheme://`, supported opaque schemes, file URL variants, SCP subdomains/digits/hyphens, bare `www.` and email links, context gated protocol relative URLs, angle autolinks, quoted URLs, comma splitting, UTF-8 text and CJK stop punctuation |
-| [`paths.txt`](paths.txt) | `path` | `~/projects/url-open/README.md`, `/tmp/url-open.log`, `C:/Users/me/file.txt`, `"~/My Documents/report.pdf"` |
+| [`paths.txt`](paths.txt) | `path` | All platforms: `~/projects/url-open/README.md`, `/tmp/url-open.log`, `"~/My Documents/report.pdf"`. Windows only: `C:/Users/me/file.txt`, `%USERPROFILE%\Documents\notes.txt`, `\\server\share\file.txt` |
 | [`github/.zshrc`](github/.zshrc) | `github` | `'owner/repository'`, `"another-owner/another.repository"`, `'owner/repository.git'` |
 | [`npm/package.json`](npm/package.json) | `npm` | `react`, `@scope/package`, `typescript`, `react-dom`, `fsevents`, `nested-package` |
 | [`brew/Brewfile`](brew/Brewfile) | `brew` | `brew "git"`, `brew "ripgrep"`, `cask "firefox"` |

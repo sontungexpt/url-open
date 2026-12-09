@@ -1,12 +1,10 @@
-# VALID CASES
+# VALID CASES (all platforms)
 ~/projects/url-open/README.md
 ~root/notes.txt
-~\\Documents\\notes.txt
 /tmp/url-open.log
 /home/user/docs/report.pdf
 ./lua/url-open/init.lua
 ../docs/supported-formats.txt
-..\\docs\\supported-formats.txt
 src/module/file.lua
 dir/sub/file.txt
 "~/My Documents/report.pdf"
@@ -14,10 +12,15 @@ dir/sub/file.txt
 `~/My Documents/report.pdf`
 $HOME/projects/url-open
 ${XDG_CONFIG_HOME}/nvim/init.lua
+
+# WINDOWS-ONLY CASES
+~\\Documents\\notes.txt
+..\\docs\\supported-formats.txt
 %USERPROFILE%\\Documents\\notes.txt
 C:\\Users\\me\\file.txt
 C:/Users/me/file.txt
 \\\\server\\share\\file.txt
+
 # INVALID / IGNORED CASES
 www.example.com/path
 foo/bar
