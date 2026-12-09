@@ -32,8 +32,6 @@ local PACKAGIST_URL = "https://packagist.org/packages/"
 local REQUIRE = "require"
 local REQUIRE_DEV = "require-dev"
 
-local CR, LF = BYTE.CR, str_byte("\n")
-
 -- Captures:
 --   1. 1-based byte offset of the package name
 --   2. Complete vendor/package name
