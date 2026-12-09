@@ -17,7 +17,7 @@
 ---@field col_start integer first byte of the link text (inclusive)
 ---@field col_end   integer byte after the link text (exclusive)
 ---@field url       string target passed to `vim.ui.open`; must not be empty
----@field hl_group? string highlight group; defaults to the configured one
+---@field hl_group? string highlight group; defaults to the built-in link group
 ---@field row?      integer row the link sits on; defaults to the row being parsed
 ---@field priority? number lower wins overlaps; overrides the parser's default priority
 
@@ -47,13 +47,9 @@
 ---@field buftypes?  string[] buftypes where highlighting and opening are off
 ---@field buffer?    fun(bufnr: integer): boolean|nil return true to exclude this buffer
 
----@class url-open.Config.Highlight
----@field enabled boolean draw this highlight
----@field hl_group string highlight group used for links without their own `hl_group`
-
 ---@class url-open.Config.HighlightGroups
----@field link   url-open.Config.Highlight every link in the visible rows
----@field active url-open.Config.Highlight the link the cursor would open
+---@field link   boolean draw every link in the visible rows
+---@field active boolean draw the link the cursor would open
 
 ---@alias url-open.Config.Opener.SplitDirection "left"|"right"|"above"|"below"
 ---@class url-open.Config.Opener
@@ -69,16 +65,10 @@
 ---@field excluded  url-open.Config.Excluded buffers to skip
 ---@field parsers   table<string, url-open.ParserSpec|false> parsers by name; `false` disables one
 
---- Highlight options accepted by `setup()` / `override()`.
----
----@class url-open.HighlightOptions
----@field enabled?  boolean draw this highlight
----@field hl_group? string highlight group for links without their own
-
 ---@class url-open.Options
 ---@field exact_cursor_match? boolean see `url-open.Config`
 ---@field native_mapping? boolean see `url-open.Config`
 ---@field opener? url-open.Config.Opener opener configuration overrides
----@field highlight? { link?: url-open.HighlightOptions, active?: url-open.HighlightOptions } highlight overrides
+---@field highlight? { link?: boolean, active?: boolean } highlight overrides
 ---@field excluded?  url-open.Config.Excluded buffers to skip
 ---@field parsers?   table<string, url-open.ParserSpec|false> parser overrides; `false` disables one

@@ -86,10 +86,10 @@ require("url-open").setup({
     },
 
     -- Highlight groups. Defined lazily with `default = true`, so your
-    -- colorscheme wins. Set `enabled = false` to hide that style.
+    -- colorscheme wins. Set `false` to hide that style.
     highlight = {
-        link   = { enabled = true, hl_group = "UrlOpenLink" },
-        active = { enabled = true, hl_group = "UrlOpenLinkActive" },
+        link   = true,
+        active = true,
     },
 
     -- Buffers where detection and highlighting are skipped.
@@ -371,19 +371,11 @@ vim.api.nvim_set_hl(0, "UrlOpenLink", { fg = "#7aa2f7", underline = true })
 vim.api.nvim_set_hl(0, "UrlOpenLinkActive", { fg = "#ff9e64", bold = true, underline = true })
 ```
 
-To use different group names:
+The group names are fixed; style them with `vim.api.nvim_set_hl` as shown
+above.
 
-```lua
-require("url-open").setup({
-    highlight = {
-        link   = { hl_group = "MyUrl" },
-        active = { hl_group = "MyUrlActive" },
-    },
-})
-```
-
-Set `enabled = false` on `link` or `active` to hide that highlight. Detection
-and opening still work.
+Set `link = false` or `active = false` to hide that highlight. Detection and
+opening still work.
 
 ### Opener UI
 
@@ -550,12 +542,12 @@ Your `parse` or `resolve` must return a link:
 
 ```lua
 --- link
-{ col_start = 0, col_end = 8, url = "https://example.com/123", hl_group = "UrlOpenLink", row = 0 }
+{ col_start = 0, col_end = 8, url = "https://example.com/123", hl_group = "MyLink", row = 0 }
 ```
 
 - `col_start` / `col_end`: 0-based byte columns (inclusive start, exclusive end).
 - `url`: passed to `vim.ui.open`. Must not be empty.
-- `hl_group?`: highlight group; defaults to the configured `link` group.
+- `hl_group?`: highlight group; defaults to the built-in `UrlOpenLink` group (`UrlOpenLinkActive` when it is the active link).
 - `row?`: 0-based row override; defaults to the row being parsed.
 - `priority?`: lower wins overlaps; overrides the parser's default priority, then defaults to `999`.
 
@@ -784,8 +776,8 @@ end, { desc = "Open URL under cursor" })
 | --- | --- | --- |
 | `open_app` | Removed | v2 uses `vim.ui.open` only; no browser selection |
 | `open_only_when_cursor_on_url` | `exact_cursor_match` | Same meaning, renamed |
-| `highlight_url.all_urls` | `highlight.link` | `enabled`/`hl_group` instead of `fg`/`bg`/`underline` |
-| `highlight_url.cursor_move` | `highlight.active` | `enabled`/`hl_group` instead of `fg`/`bg`/`underline` |
+| `highlight_url.all_urls` | `highlight.link` | `boolean`; style `UrlOpenLink` instead of setting `fg`/`bg`/`underline` |
+| `highlight_url.cursor_move` | `highlight.active` | `boolean`; style `UrlOpenLinkActive` instead of setting `fg`/`bg`/`underline` |
 | `deep_pattern` | Built into `urls` parser | Always on |
 | `extra_patterns` | Custom parsers | See [Custom parsers](#custom-parsers) |
 | `:URLOpenHighlightAll` / `:URLOpenHighlightAllClear` | Removed | Automatic highlighting handles this |
@@ -809,8 +801,8 @@ require("url-open").setup({
 require("url-open").setup({
     exact_cursor_match = false,
     highlight = {
-        link   = { enabled = true, hl_group = "UrlOpenLink" },
-        active = { enabled = true, hl_group = "UrlOpenLinkActive" },
+        link   = true,
+        active = true,
     },
 })
 ```

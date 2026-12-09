@@ -44,7 +44,7 @@ end
 
 local active = {}
 api.nvim_create_autocmd("ColorScheme", {
-    group = api.nvim_create_augroup("url-open.highlights", { clear = true }),
+    group = api.nvim_create_augroup("url-open.colorscheme", { clear = true }),
     callback = function()
         for section in pairs(active) do
             load_palette(PALETTE[section])

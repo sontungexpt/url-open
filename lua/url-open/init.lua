@@ -1,4 +1,3 @@
-local vim = vim
 local type, pairs, tonumber = type, pairs, tonumber
 local getmetatable, setmetatable = getmetatable, setmetatable
 
@@ -31,7 +30,7 @@ local is_excluded = Config.is_excluded
 -- Constants
 -- ============================================================================
 
-local AUGROUP_NAME = "url-open-highlighting"
+local AUGROUP_NAME = "url-open.highlighting"
 local LINK_NAMESPACE = api.nvim_create_namespace("url-open")
 local ACTIVE_LINK_NAMESPACE = api.nvim_create_namespace("url-open-cursor")
 
@@ -237,16 +236,13 @@ local function make_match(str, pattern, start_pos, end_pos, ...)
     --- @cast start_pos integer
     --- @cast end_pos integer
 
-    --- @type url-open.PatternMatch.Captures
-    local captures = tbl_pack(...)
-
     --- @type url-open.PatternMatch
     return {
         col_start = start_pos - 1,
         col_end = end_pos,
         value = str_sub(str, start_pos, end_pos),
         pattern = pattern,
-        captures = captures,
+        captures = tbl_pack(...),
     }
 end
 
@@ -531,6 +527,8 @@ local function collect_links(bufnr, first_row, last_row, parsers, parser_count)
         local default_priority = parser_priority(parser.priority, bufnr)
         local parse = parser.parse
         local patterns = parser.pattern
+        local resolve = parser.resolve
+        local patterns_is_function = type(patterns) == "function"
 
         -- Parser iteration order determines discovery order between otherwise
         -- equal candidates.
@@ -553,7 +551,8 @@ local function collect_links(bufnr, first_row, last_row, parsers, parser_count)
 
                 -- Patterns can be static or generated separately for each line.
                 local line_patterns = patterns
-                if type(line_patterns) == "function" then
+                if patterns_is_function then
+                    --- @cast line_patterns function
                     line_patterns = line_patterns(parser, line, bufnr, row)
                 end
 
@@ -562,8 +561,6 @@ local function collect_links(bufnr, first_row, last_row, parsers, parser_count)
                     -- the resolver may need them to construct the final link.
                     local matches, match_count = find_pattern_matches(line, line_patterns)
                     --- @cast matches url-open.PatternMatch[]
-
-                    local resolve = parser.resolve
 
                     for index = 1, match_count do
                         local match = matches[index]
@@ -741,8 +738,7 @@ end
 local function render_active_link(force)
     if not enabled then return end
 
-    local active = config.highlight.active
-    if active.enabled == false then
+    if config.highlight.active == false then
         clear_cursor_state()
         return
     end
@@ -798,7 +794,7 @@ local function render_active_link(force)
     cursor.link = link
 
     if link then
-        Renderer.render(bufnr, ACTIVE_LINK_NAMESPACE, link, active.hl_group)
+        Renderer.render(bufnr, ACTIVE_LINK_NAMESPACE, link, true)
     end
 
     -- Clear the invalidation only after the active extmark has been reconciled.
@@ -819,11 +815,10 @@ end
 local function render_links_in_range(bufnr, first_row, last_row, parsers, parser_count)
     Renderer.clear(bufnr, LINK_NAMESPACE, first_row, last_row)
 
-    local l = config.highlight.link
-    if l.enabled == false or parser_count == 0 then return end
+    if config.highlight.link == false or parser_count == 0 then return end
 
     local links, count = collect_links(bufnr, first_row, last_row, parsers, parser_count)
-    if count > 0 then Renderer.render_many(bufnr, LINK_NAMESPACE, links, l.hl_group) end
+    if count > 0 then Renderer.render_many(bufnr, LINK_NAMESPACE, links) end
 end
 
 --- Get the visible rows of a window.
@@ -1256,33 +1251,33 @@ end
 
 --- Open the URL chosen by the cursor position.
 function M.open_url_under_cursor()
-	local logger = require("url-open.logger")
-	local win = api.nvim_get_current_win()
-	local bufnr = api.nvim_win_get_buf(win)
-	local pos = api.nvim_win_get_cursor(win)
-	local url
+    local logger = require("url-open.logger")
+    local win = api.nvim_get_current_win()
+    local bufnr = api.nvim_win_get_buf(win)
+    local pos = api.nvim_win_get_cursor(win)
+    local url
 
-	if api.nvim_buf_is_loaded(bufnr) and not is_buffer_skipped(bufnr) then
-		-- Reuse the cursor-row cache when valid; otherwise parse this row now.
-		-- `row_links()` never consumes `cursor.dirty`, so opening a link cannot
-		-- suppress a pending active-extmark refresh in the deferred flush.
-		local links = row_links(bufnr, pos[1] - 1)
-		local link = pick_link(links, pos[2])
-		url = link and link.url
-	end
+    if api.nvim_buf_is_loaded(bufnr) and not is_buffer_skipped(bufnr) then
+        -- Reuse the cursor-row cache when valid; otherwise parse this row now.
+        -- `row_links()` never consumes `cursor.dirty`, so opening a link cannot
+        -- suppress a pending active-extmark refresh in the deferred flush.
+        local links = row_links(bufnr, pos[1] - 1)
+        local link = pick_link(links, pos[2])
+        url = link and link.url
+    end
 
-	if not url then
-		logger.warn("No URL found")
-		return
-	end
+    if not url then
+        logger.warn("No URL found")
+        return
+    end
 
-	-- Delegate all opening and safety decisions to the safe opener.
-	-- It may complete asynchronously when confirmation is required.
-	require("url-open.opener").open(url, function(status, message)
-		if status == "error" then
-			logger.error(message)
-		end
-	end)
+    -- Delegate all opening and safety decisions to the safe opener.
+    -- It may complete asynchronously when confirmation is required.
+    require("url-open.opener").open(url, function(status, message)
+        if status == "error" then
+            logger.error(message)
+        end
+    end)
 end
 
 --- Setup the plugin.

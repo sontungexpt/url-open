@@ -29,14 +29,8 @@ local config = {
     },
 
     highlight = {
-        link = {
-            enabled = true,
-            hl_group = "UrlOpenLink",
-        },
-        active = {
-            enabled = true,
-            hl_group = "UrlOpenLinkActive",
-        },
+        link = true,
+        active = true,
     },
 
     excluded = {

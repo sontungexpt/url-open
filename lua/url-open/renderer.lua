@@ -8,6 +8,9 @@ local M = {}
 
 require("url-open.highlights").ensure("links")
 
+local LINK_HL_GROUP = "UrlOpenLink"
+local ACTIVE_HL_GROUP = "UrlOpenLinkActive"
+
 --- Clear viewport links in a buffer range.
 ---
 --- @param bufnr integer
@@ -21,16 +24,15 @@ end
 
 --- Render one viewport link.
 ---
---- `default_hl_group` is used when the link does not set its own `hl_group`.
---- A missing final group disables the highlight.
+--- The renderer owns the built-in group: `link.hl_group` overrides it, otherwise
+--- the link or active-link group is used.
 ---
 --- @param bufnr integer
 --- @param namespace integer
 --- @param link url-open.Link
---- @param default_hl_group? string
-function M.render(bufnr, namespace, link, default_hl_group)
-    local hl_group = link.hl_group or default_hl_group
-    if not hl_group then return end
+--- @param active? boolean use the active-link group
+function M.render(bufnr, namespace, link, active)
+    local hl_group = link.hl_group or (active and ACTIVE_HL_GROUP or LINK_HL_GROUP)
 
     nvim_buf_set_extmark(bufnr, namespace, link.row, link.col_start, {
         end_col = link.col_end,
@@ -44,10 +46,9 @@ end
 --- @param bufnr integer
 --- @param namespace integer
 --- @param links url-open.Link[]
---- @param default_hl_group? string
-function M.render_many(bufnr, namespace, links, default_hl_group)
+function M.render_many(bufnr, namespace, links)
     for index = 1, #links do
-        M.render(bufnr, namespace, links[index], default_hl_group)
+        M.render(bufnr, namespace, links[index])
     end
 end
 
