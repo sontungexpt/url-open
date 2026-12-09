@@ -14,8 +14,7 @@ Easy to use, easy to configure, easy to extend.
 | --- | --- |
 | ![preview1](./docs/readme/preview1.png) | ![preview2](./docs/readme/preview2.png) |
 
-
-https://github.com/user-attachments/assets/f57a29f2-2f32-4250-869a-de24b4311aad
+https://github.com/user-attachments/assets/35026989-32fa-412c-a057-c421171cb370
 
 ## Features
 
