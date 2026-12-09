@@ -42,10 +42,10 @@ local sysname = uv.os_uname().sysname:lower()
 local IS_WINDOWS = not not (sysname:find('windows') or sysname:find('mingw'))
 
 
----@alias opener.Status "ok"|"text"|"cancelled"|"error"
----@alias opener.DoneCallback fun(status: opener.Status, message: string)
+---@alias url-open.opener.Status "ok"|"text"|"cancelled"|"error"
+---@alias url-open.opener.DoneCallback fun(status: url-open.opener.Status, message: string)
 
----@class opener.FileIdentity
+---@class url-open.opener.FileIdentity
 ---@field dev? number
 ---@field ino? number
 ---@field size? number
@@ -55,7 +55,7 @@ local IS_WINDOWS = not not (sysname:find('windows') or sysname:find('mingw'))
 ---@field ctime_sec? number
 ---@field ctime_nsec? number
 
----@class opener.PlanPrompt
+---@class url-open.opener.PlanPrompt
 ---@field text string
 ---@field host? string
 ---@field target? string
@@ -64,38 +64,38 @@ local IS_WINDOWS = not not (sysname:find('windows') or sysname:find('mingw'))
 ---@field unsafe_file? boolean
 ---@field default_yes boolean
 
----@class opener.PlanBase
+---@class url-open.opener.PlanBase
 ---@field target? string
 ---@field size? number
 ---@field reason? string
 ---@field source_kind? "url"|"file"|"directory"
----@field identity? opener.FileIdentity
+---@field identity? url-open.opener.FileIdentity
 ---@field fingerprint? string
 ---@field unsafe? boolean
 ---@field binary? boolean
----@field prompt? opener.PlanPrompt
----@field revalidate? fun(): opener.Plan
+---@field prompt? url-open.opener.PlanPrompt
+---@field revalidate? fun(): url-open.opener.Plan
 
----@class opener.CancelledPlan: opener.PlanBase
+---@class url-open.opener.CancelledPlan: url-open.opener.PlanBase
 ---@field action "cancelled"
 
----@class opener.TextPlan: opener.PlanBase
+---@class url-open.opener.TextPlan: url-open.opener.PlanBase
 ---@field action "text"
 ---@field text string
 
----@class opener.ViewPlan: opener.PlanBase
+---@class url-open.opener.ViewPlan: url-open.opener.PlanBase
 ---@field action "view"
 ---@field target string
 ---@field size? number
 
----@class opener.OSPlan: opener.PlanBase
+---@class url-open.opener.OSPlan: url-open.opener.PlanBase
 ---@field action "os"
 ---@field target string
 ---@field source_kind "url"|"file"|"directory"
----@field prompt opener.PlanPrompt
----@field fallback? fun(): opener.Plan
+---@field prompt url-open.opener.PlanPrompt
+---@field fallback? fun(): url-open.opener.Plan
 
----@alias opener.Plan opener.OSPlan|opener.ViewPlan|opener.TextPlan|opener.CancelledPlan
+---@alias url-open.opener.Plan url-open.opener.OSPlan|url-open.opener.ViewPlan|url-open.opener.TextPlan|url-open.opener.CancelledPlan
 
 local M = {}
 
@@ -299,7 +299,7 @@ local function read_file(path, limit)
 end
 
 ---@param stat uv.fs_stat.result
----@return opener.FileIdentity
+---@return url-open.opener.FileIdentity
 local function file_identity(stat)
 	local mtime, ctime = stat.mtime, stat.ctime
 	return {
@@ -314,8 +314,8 @@ local function file_identity(stat)
 	}
 end
 
----@param before opener.FileIdentity
----@param after opener.FileIdentity
+---@param before url-open.opener.FileIdentity
+---@param after url-open.opener.FileIdentity
 ---@return boolean
 local function file_identity_changed(before, after)
 	return before.dev ~= after.dev or before.ino ~= after.ino
@@ -324,17 +324,28 @@ local function file_identity_changed(before, after)
 		or before.ctime_sec ~= after.ctime_sec or before.ctime_nsec ~= after.ctime_nsec
 end
 
+--- Remove a leading byte-order mark. UTF-16 input is also flattened by
+--- dropping NUL bytes so ASCII signatures remain detectable.
+---@param data string
+---@return string
+local function ascii_head(data)
+	if data:sub(1, 3) == "\239\187\191" then
+		return data:sub(4)
+	end
+	if data:sub(1, 4) == "\255\254\000\000" or data:sub(1, 4) == "\000\000\254\255" then
+		return (data:sub(5):gsub("\0", ""))
+	end
+	if data:sub(1, 2) == "\255\254" or data:sub(1, 2) == "\254\255" then
+		return (data:sub(3):gsub("\0", ""))
+	end
+	return data
+end
+
 ---@param data string
 ---@return boolean
 local function has_executable_signature(data)
-	local head = data
-	if head:sub(1, 3) == "\239\187\191" then
-		head = head:sub(4)
-	elseif head:sub(1, 4) == "\255\254\000\000" or head:sub(1, 4) == "\000\000\254\255" then
-		head = head:sub(5):gsub("\0", "")
-	elseif head:sub(1, 2) == "\255\254" or head:sub(1, 2) == "\254\255" then
-		head = head:sub(3):gsub("\0", "")
-	elseif head:sub(1, 8) == "#\000\000\000!\000\000\000"
+	local head = ascii_head(data)
+	if head:sub(1, 8) == "#\000\000\000!\000\000\000"
 		or head:sub(1, 8) == "\000\000\000#\000\000\000!"
 		or head:sub(1, 4) == "#\000!\000"
 		or head:sub(1, 4) == "\000#\000!"
@@ -358,14 +369,7 @@ end
 ---@param data string
 ---@return boolean
 local function has_active_markup(data)
-	local sample = data:sub(1, 65536)
-	if sample:sub(1, 4) == "\255\254\000\000" or sample:sub(1, 4) == "\000\000\254\255" then
-		sample = sample:sub(5):gsub("\0", "")
-	elseif sample:sub(1, 2) == "\255\254" or sample:sub(1, 2) == "\254\255" then
-		sample = sample:sub(3):gsub("\0", "")
-	elseif sample:sub(1, 3) == "\239\187\191" then
-		sample = sample:sub(4)
-	end
+	local sample = ascii_head(data:sub(1, 65536))
 
 	for tag in sample:lower():gmatch("<([!?%a][%w:?!%-]*)[%s/>?]") do
 		if ACTIVE_MARKUP_TAGS[tag] then
@@ -708,18 +712,26 @@ local function valid_authority(authority)
 end
 
 ---@param url string
+---@param reason string
+---@param unsafe? boolean
+---@return url-open.opener.TextPlan
+local function url_text_plan(url, reason, unsafe)
+	return {
+		action = "text",
+		text = url,
+		target = url,
+		source_kind = "url",
+		unsafe = unsafe,
+		reason = reason,
+	}
+end
+
+---@param url string
 ---@param scheme string
----@return opener.Plan
+---@return url-open.opener.Plan
 local function plan_url(url, scheme)
 	if BLOCKED_SCHEMES[scheme] then
-		return {
-			action = "text",
-			text = url,
-			target = url,
-			source_kind = "url",
-			unsafe = true,
-			reason = "This link can carry code or privileged actions.",
-		}
+		return url_text_plan(url, "This link can carry code or privileged actions.", true)
 	end
 
 	local authority = url:match("^[%a][%w+%.%-]*://([^/?#]*)")
@@ -727,10 +739,10 @@ local function plan_url(url, scheme)
 	if (requires_authority and (not authority or not valid_authority(authority)))
 		or (authority ~= nil and authority ~= "" and not valid_authority(authority))
 	then
-		return { action = "text", text = url, target = url, source_kind = "url", reason = "This link does not have a valid host." }
+		return url_text_plan(url, "This link does not have a valid host.")
 	end
 	if authority and authority:find("\\", 1, true) then
-		return { action = "text", text = url, target = url, source_kind = "url", reason = "This link contains an invalid character in its host." }
+		return url_text_plan(url, "This link contains an invalid character in its host.")
 	end
 
 	local description, host = describe_url(url)
@@ -740,7 +752,7 @@ local function plan_url(url, scheme)
 		and "Open this link with its default application?"
 		or "This link may open an application on your computer."
 
-	---@type opener.OSPlan
+	---@type url-open.opener.OSPlan
 	local plan = {
 		action = "os",
 		target = url,
@@ -754,13 +766,7 @@ local function plan_url(url, scheme)
 		},
 	}
 	plan.fallback = function()
-		return {
-			action = "text",
-			text = url,
-			target = url,
-			source_kind = "url",
-			reason = "No application is available for this link.",
-		}
+		return url_text_plan(url, "No application is available for this link.")
 	end
 	return plan
 end
@@ -821,7 +827,7 @@ end
 
 ---@param text string
 ---@param reason string
----@return opener.TextPlan
+---@return url-open.opener.TextPlan
 local function text_plan(text, reason)
 	return { action = "text", text = text, reason = reason }
 end
@@ -831,7 +837,7 @@ end
 ---@param reason string
 ---@param unsafe? boolean
 ---@param binary? boolean
----@return opener.ViewPlan
+---@return url-open.opener.ViewPlan
 local function view_plan(target, size, reason, unsafe, binary)
 	return {
 		action = "view",
@@ -843,30 +849,42 @@ local function view_plan(target, size, reason, unsafe, binary)
 	}
 end
 
+---@param plan url-open.opener.Plan
+---@param path string
+---@param identity url-open.opener.FileIdentity
+---@param fingerprint? string
+---@return url-open.opener.Plan
+local function as_file_plan(plan, path, identity, fingerprint)
+	plan.target = plan.target or path
+	plan.source_kind = "file"
+	plan.identity = identity
+	plan.fingerprint = fingerprint
+	return plan
+end
+
 ---@param target string
 ---@param title string
 ---@param question string
----@param fallback fun(): opener.Plan
+---@param fallback fun(): url-open.opener.Plan
 ---@param source_kind "file"|"directory"
----@param revalidate fun(): opener.Plan
----@param identity opener.FileIdentity
+---@param identity url-open.opener.FileIdentity
 ---@param fingerprint? string
 ---@param binary? boolean
----@return opener.OSPlan
-local function os_plan(target, title, question, fallback, source_kind, revalidate, identity, fingerprint, binary)
+---@return url-open.opener.OSPlan
+local function os_plan(target, title, question, fallback, source_kind, identity, fingerprint, binary)
+	local shown = printable(target)
 	return {
 		action = "os",
 		target = target,
 		source_kind = source_kind,
-		revalidate = revalidate,
 		fallback = fallback,
 		identity = identity,
 		fingerprint = fingerprint,
 		binary = binary,
 		prompt = {
 			title = title,
-			text = question .. "\n\nTarget: " .. printable(target),
-			target = printable(target),
+			text = question .. "\n\nTarget: " .. shown,
+			target = shown,
 			default_yes = config.opener.default_yes,
 		},
 	}
@@ -916,7 +934,7 @@ local function list_directory(dir)
 	return table.concat(lines, "\n")
 end
 
----@type fun(path: string): opener.Plan
+---@type fun(path: string): url-open.opener.Plan
 local plan_path
 
 ---@type table<string, true>
@@ -926,7 +944,7 @@ local BUNDLE_DIRECTORY_EXTENSIONS = set([[
 
 ---@param dir string canonical directory path
 ---@param stat uv.fs_stat.result
----@return opener.OSPlan
+---@return url-open.opener.OSPlan
 local function plan_directory(dir, stat)
 	local ext = extension(dir)
 	local is_bundle = (ext and BUNDLE_DIRECTORY_EXTENSIONS[ext])
@@ -940,59 +958,56 @@ local function plan_directory(dir, stat)
 			return text_plan(list_directory(dir), "url-open will show this folder as a list.")
 		end,
 		"directory",
-		function()
-			return plan_path(dir)
-		end,
 		file_identity(stat)
 	)
 end
 
 ---@param path string canonical path
 ---@param stat uv.fs_stat.result
----@return opener.Plan
+---@return url-open.opener.Plan
 local function plan_file(path, stat)
 	local head, opened_stat = read_file(path, TEXT_INSPECTION_BYTES)
 	if not head or not opened_stat then
-		local plan = view_plan(
+		return as_file_plan(
+			view_plan(
+				path,
+				stat.size,
+				"url-open could not safely inspect this file. It may be executable or contain active content.",
+				true,
+				true
+			),
 			path,
-			stat.size,
-			"url-open could not safely inspect this file. It may be executable or contain active content.",
-			true,
-			true
+			file_identity(stat)
 		)
-		plan.source_kind = "file"
-		plan.identity = file_identity(stat)
-		return plan
 	end
+
+	local fingerprint = vim.fn.sha256(head)
+	local binary = is_binary(head)
 
 	-- Detect replacement between path resolution and open/fstat.
 	if stat.dev and stat.ino and opened_stat.dev and opened_stat.ino
 		and (stat.dev ~= opened_stat.dev or stat.ino ~= opened_stat.ino)
 	then
-		local plan = view_plan(
+		return as_file_plan(
+			view_plan(
+				path,
+				opened_stat.size,
+				"This file changed while it was being checked.",
+				true,
+				binary
+			),
 			path,
-			opened_stat.size,
-			"This file changed while it was being checked.",
-			true,
-			is_binary(head)
+			file_identity(opened_stat),
+			fingerprint
 		)
-		plan.source_kind = "file"
-		plan.identity = file_identity(opened_stat)
-		plan.fingerprint = vim.fn.sha256(head)
-		return plan
 	end
 
 	stat = opened_stat
 	local identity = file_identity(stat)
-	local fingerprint = vim.fn.sha256(head)
-	local binary = is_binary(head)
 	local reason = unsafe_reason(path, stat, head)
 	if reason then
 		local plan = view_plan(path, stat.size, reason, true, binary)
-		plan.source_kind = "file"
-		plan.identity = identity
-		plan.fingerprint = fingerprint
-		return plan
+		return as_file_plan(plan, path, identity, fingerprint)
 	end
 
 	return os_plan(
@@ -1013,10 +1028,7 @@ local function plan_file(path, stat)
 					false
 				)
 			end
-			fallback.target = path
-			fallback.source_kind = "file"
-			fallback.identity = identity
-			fallback.fingerprint = fingerprint
+			fallback = as_file_plan(fallback, path, identity, fingerprint)
 			fallback.revalidate = function()
 				local fresh = plan_path(path)
 				if fresh.action == "os" and fresh.source_kind == "file" and fresh.fallback then
@@ -1027,12 +1039,26 @@ local function plan_file(path, stat)
 			return fallback
 		end,
 		"file",
-		function()
-			return plan_path(path)
-		end,
 		identity,
 		fingerprint,
 		binary
+	)
+end
+
+--- Describe a failed path lookup without treating every error as "missing".
+---@param target string
+---@param err any
+---@return url-open.opener.Plan
+local function access_error_plan(target, err)
+	local text = tostring(err or "")
+	if text:find("ENOENT", 1, true) or text:find("ENOTDIR", 1, true)
+		or text:find("no such file or directory", 1, true) or text:find("not a directory", 1, true)
+	then
+		return { action = "cancelled", target = target, reason = "This path does not exist." }
+	end
+	return text_plan(
+		target,
+		"url-open could not access this path. Check that it exists and that you have permission to read it."
 	)
 end
 
@@ -1045,13 +1071,7 @@ plan_path = function(path)
 	local real, real_err = uv.fs_realpath(normalized)
 	if not real then
 		local _, stat_err = uv.fs_stat(normalized)
-		local err = tostring(stat_err or real_err or "")
-		if err:find("ENOENT", 1, true) or err:find("ENOTDIR", 1, true)
-			or err:find("no such file or directory", 1, true) or err:find("not a directory", 1, true)
-		then
-			return { action = "cancelled", target = normalized, reason = "This path does not exist." }
-		end
-		return text_plan(normalized, "url-open could not access this path. Check that it exists and that you have permission to read it.")
+		return access_error_plan(normalized, stat_err or real_err)
 	end
 	if real:find("%c") then
 		return text_plan(visible(real), "This path contains characters that cannot be safely displayed or opened.")
@@ -1059,13 +1079,7 @@ plan_path = function(path)
 
 	local stat, stat_err = uv.fs_stat(real)
 	if not stat then
-		local err = tostring(stat_err or "")
-		if err:find("ENOENT", 1, true) or err:find("ENOTDIR", 1, true)
-			or err:find("no such file or directory", 1, true) or err:find("not a directory", 1, true)
-		then
-			return { action = "cancelled", target = real, reason = "This path does not exist." }
-		end
-		return text_plan(real, "url-open could not access this path. Check that it exists and that you have permission to read it.")
+		return access_error_plan(real, stat_err)
 	end
 
 	local plan
@@ -1089,7 +1103,7 @@ end
 
 --- Decide what to do with a URL or path without performing the action.
 ---@param input any
----@return opener.Plan
+---@return url-open.opener.Plan
 function M.plan(input)
 	if type(input) ~= "string" then
 		return text_plan(inspect_input(input), "Please provide a URL or file path.")
@@ -1192,7 +1206,7 @@ end
 
 --- Open an unsafe regular file in a new split using its normal named buffer.
 --- Text remains editable; binary or uninspectable data is read-only.
----@param plan opener.ViewPlan
+---@param plan url-open.opener.ViewPlan
 ---@return boolean ok
 ---@return string|nil err
 local function show_file_buffer(plan)
@@ -1263,10 +1277,10 @@ end
 
 --- Execute an approved plan. An OS-handler failure returns a separately
 --- confirmable fallback plan instead of opening it silently.
----@param plan opener.Plan
+---@param plan url-open.opener.Plan
 ---@return boolean ok
 ---@return string|nil err
----@return opener.Plan|nil result_plan
+---@return url-open.opener.Plan|nil result_plan
 local function execute(plan)
 	if plan.action == "os" then
 		local process = vim.ui.open(plan.target)
@@ -1291,7 +1305,7 @@ end
 -- Confirmation UI
 -------------------------------------------------------------------------------
 
----@param prompt opener.PlanPrompt
+---@param prompt url-open.opener.PlanPrompt
 ---@param on_choice fun(choice: boolean|string)
 ---@return nil
 local function confirm(prompt, on_choice)
@@ -1301,10 +1315,13 @@ local function confirm(prompt, on_choice)
 
 	local body = vim.split(prompt.text, "\n", { plain = true })
 	local max_width = math.max(1, math.min(76, vim.o.columns - 4))
+	local widths = {}
 	local longest = 0
 
-	for _, line in ipairs(body) do
-		longest = math.max(longest, vim.fn.strdisplaywidth(line))
+	for index, line in ipairs(body) do
+		local line_width = vim.fn.strdisplaywidth(line)
+		widths[index] = line_width
+		longest = math.max(longest, line_width)
 	end
 
 	local width = math.min(max_width, math.max(math.min(54, max_width), longest + 6))
@@ -1313,8 +1330,8 @@ local function confirm(prompt, on_choice)
 	local lines = { "" }
 	local wrapped = 0
 
-	for _, line in ipairs(body) do
-		local display_width = vim.fn.strdisplaywidth(line) + 2
+	for index, line in ipairs(body) do
+		local display_width = widths[index] + 2
 		wrapped = wrapped + math.max(1, math.ceil(display_width / text_width))
 		lines[#lines + 1] = "  " .. line
 	end
@@ -1523,10 +1540,10 @@ end
 -- Confirmation and revalidation
 -------------------------------------------------------------------------------
 
----@param plan opener.Plan
+---@param plan url-open.opener.Plan
 ---@param label string
 ---@param changed boolean
----@return opener.PlanPrompt
+---@return url-open.opener.PlanPrompt
 local function prompt_for_plan(plan, label, changed)
 	local prefix = changed
 		and "This target changed since you last reviewed it. Please check the updated details.\n\n"
@@ -1546,37 +1563,39 @@ local function prompt_for_plan(plan, label, changed)
 	if plan.action == "view" then
 		local reason = plan.reason or "url-open could not verify this file."
 		local unsafe_file = plan.unsafe == true and plan.source_kind == "file"
+		local target = printable(plan.target or label)
 		return {
 			title = plan.unsafe and "SECURITY WARNING" or "OPEN IN NEOVIM",
 			warning = plan.unsafe,
 			unsafe_file = unsafe_file,
 			text = prefix .. printable(reason)
-				.. "\n\nTarget: " .. printable(plan.target or label)
+				.. "\n\nTarget: " .. target
 				.. (unsafe_file
 					and "\n\nOpen in Neovim? Press "
 						.. KEY_DEFAULT_APP
 						.. " to use the default application.\n\n"
 						.. UNSAFE_APP_WARNING
 					or "\n\nOpen this file in Neovim?"),
-			target = printable(plan.target or label),
+			target = target,
 			default_yes = config.opener.default_yes,
 		}
 	end
 
 	local reason = plan.reason or "url-open could not verify this target."
+	local target = printable(plan.target or label)
 	return {
 		title = plan.unsafe and "BLOCKED TARGET" or "SHOW AS TEXT",
 		warning = plan.unsafe == true,
 		text = prefix .. printable(reason)
-			.. "\n\nTarget: " .. printable(plan.target or label)
+			.. "\n\nTarget: " .. target
 			.. "\n\nShow this information with url-open?",
-		target = printable(plan.target or label),
+		target = target,
 		default_yes = config.opener.default_yes,
 	}
 end
 
----@param plan opener.Plan
----@return opener.Plan fresh
+---@param plan url-open.opener.Plan
+---@return url-open.opener.Plan fresh
 local function revalidate_plan(plan)
 	if not plan.revalidate then
 		return plan
@@ -1588,8 +1607,8 @@ local function revalidate_plan(plan)
 	return fresh
 end
 
----@param before opener.Plan
----@param after opener.Plan
+---@param before url-open.opener.Plan
+---@param after url-open.opener.Plan
 ---@return boolean
 local function plan_changed(before, after)
 	if before.action ~= after.action or before.source_kind ~= after.source_kind
@@ -1609,8 +1628,8 @@ local function plan_changed(before, after)
 		and file_identity_changed(before.identity, after.identity)
 end
 
----@param plan opener.ViewPlan
----@return opener.OSPlan
+---@param plan url-open.opener.ViewPlan
+---@return url-open.opener.OSPlan
 local function unsafe_system_plan(plan)
 	local target = plan.target
 	local system_plan = os_plan(
@@ -1623,24 +1642,24 @@ local function unsafe_system_plan(plan)
 			return plan
 		end,
 		"file",
-		function()
-			local fresh = plan_path(target)
-			if fresh.action == "cancelled" then
-				return fresh
-			end
-			if fresh.action == "view" and fresh.source_kind == "file"
-				and fresh.target == target and fresh.fingerprint == plan.fingerprint
-				and fresh.identity and plan.identity
-				and not file_identity_changed(plan.identity, fresh.identity)
-			then
-				return unsafe_system_plan(fresh)
-			end
-			return fresh
-		end,
 		plan.identity,
 		plan.fingerprint,
 		plan.binary
 	)
+	system_plan.revalidate = function()
+		local fresh = plan_path(target)
+		if fresh.action == "cancelled" then
+			return fresh
+		end
+		if fresh.action == "view" and fresh.source_kind == "file"
+			and fresh.target == target and fresh.fingerprint == plan.fingerprint
+			and fresh.identity and plan.identity
+			and not file_identity_changed(plan.identity, fresh.identity)
+		then
+			return unsafe_system_plan(fresh)
+		end
+		return fresh
+	end
 	system_plan.unsafe = true
 	system_plan.prompt.warning = true
 	system_plan.prompt.default_yes = false
@@ -1659,12 +1678,12 @@ end
 ---   "cancelled" declined
 ---   "error"     no safe display/open operation could be completed
 ---@param input any URL or path
----@param on_done? opener.DoneCallback
+---@param on_done? url-open.opener.DoneCallback
 ---@return nil
 function M.open(input, on_done)
 	local completed = false
 
-	---@param status opener.Status
+	---@param status url-open.opener.Status
 	---@param message string
 	local function finish(status, message)
 		if completed then
@@ -1677,7 +1696,7 @@ function M.open(input, on_done)
 	end
 
 	-- Confirmations are asynchronous; protect callbacks that resume later.
-	---@param prompt opener.PlanPrompt
+	---@param prompt url-open.opener.PlanPrompt
 	---@param callback fun(choice: boolean|string)
 	local function ask(prompt, callback)
 		local ok, err = pcall(confirm, prompt, function(choice)
@@ -1707,7 +1726,7 @@ function M.open(input, on_done)
 
 	local function continue_choice(choice_plan, choice, retries)
 		if choice == "os" then
-			---@cast choice_plan opener.ViewPlan
+			---@cast choice_plan url-open.opener.ViewPlan
 			run_approved(unsafe_system_plan(choice_plan), retries)
 		elseif choice == true then
 			run_approved(choice_plan, retries)
@@ -1716,7 +1735,7 @@ function M.open(input, on_done)
 		end
 	end
 
-	---@param approved opener.Plan
+	---@param approved url-open.opener.Plan
 	---@param retries integer
 	run_approved = function(approved, retries)
 		local current = revalidate_plan(approved)
