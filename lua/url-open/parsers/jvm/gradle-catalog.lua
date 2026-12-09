@@ -125,7 +125,7 @@ local function find_open_multiline_string(line, init)
 	while pos <= len do
 		local byte = str_byte(line, pos)
 
-		if byte == BYTE.COMMENT then
+		if byte == BYTE.HASH then
 			break
 
 		elseif byte == BYTE.DOUBLE_QUOTE or byte == BYTE.SINGLE_QUOTE then
@@ -246,14 +246,14 @@ local function scan_inline_table(line, init, entry, row, process_field)
 		if is_horizontal_space(byte) or byte == BYTE.COMMA then
 			pos = pos + 1
 
-		elseif byte == BYTE.COMMENT then
+		elseif byte == BYTE.HASH then
 			break
 
-		elseif byte == BYTE.OPEN_CURLY then
+		elseif byte == BYTE.OPEN_BRACE then
 			depth = depth + 1
 			pos = pos + 1
 
-		elseif byte == BYTE.CLOSE_CURLY then
+		elseif byte == BYTE.CLOSE_BRACE then
 			depth = depth - 1
 			pos = pos + 1
 
@@ -523,7 +523,7 @@ local function build_catalog_links(bufnr)
 					end
 
 					-- Inline table notation.
-					if str_byte(line, rhs) == BYTE.OPEN_CURLY then
+					if str_byte(line, rhs) == BYTE.OPEN_BRACE then
 						local current = {
 							section = section,
 							depth = 1,

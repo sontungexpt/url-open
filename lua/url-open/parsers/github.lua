@@ -49,24 +49,11 @@ local WIKI_SUFFIX_LEN = #WIKI_SUFFIX
 
 local shared = require("url-open.parsers.shared.util")
 local BYTE = shared.BYTE
+local MIME_TYPES = shared.MIME_TYPES
 
 local type = type
 local str_byte, str_find, str_sub = string.byte, string.find, string.sub
 local str_lower = string.lower
-
--- MIME top-level types are rejected to reduce `type/subtype` false positives.
----@type table<string, true>
-local NOT_OWNERS = {
-	application = true,
-	audio = true,
-	font = true,
-	image = true,
-	message = true,
-	model = true,
-	multipart = true,
-	text = true,
-	video = true,
-}
 
 --- Validate a GitHub username or organization name.
 ---
@@ -81,7 +68,7 @@ local function is_valid_owner(owner)
 
 	if len == 0 or len > MAX_OWNER_LEN then return false end
 
-	if NOT_OWNERS[str_lower(owner)] then return false end
+	if MIME_TYPES[str_lower(owner)] then return false end
 
 	if str_byte(owner, 1) == BYTE.HYPHEN or str_byte(owner, len) == BYTE.HYPHEN then return false end
 

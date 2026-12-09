@@ -41,7 +41,6 @@ local BYTE = {
 	COLON = 58,
 	SEMICOLON = 59,
 	LT = 60,
-	EQUAL = 61,
 	EQUALS = 61,
 	GT = 62,
 	QUESTION = 63,
@@ -49,25 +48,38 @@ local BYTE = {
 	UPPER_A = 65,
 	UPPER_Z = 90,
 	OPEN_SQUARE = 91,
-	LBRACKET = 91,
+	BACKSLASH = 92,
 	CLOSE_SQUARE = 93,
-	RBRACKET = 93,
 	CARET = 94,
 	UNDERSCORE = 95,
 	LOWER_A = 97,
 	LOWER_Z = 122,
-	OPEN_CURLY = 123,
 	OPEN_BRACE = 123,
 	PIPE = 124,
-	CLOSE_CURLY = 125,
 	CLOSE_BRACE = 125,
 	TILDE = 126,
-	BACKSLASH = 92,
 
 	UTF8_START = 128,
 }
 
 M.BYTE = BYTE
+
+-- MIME top-level types, shared by parsers that must reject `type/subtype`
+-- references such as `image/png` or `application/json`.
+---@type table<string, true>
+local MIME_TYPES = {
+	application = true,
+	audio = true,
+	font = true,
+	image = true,
+	message = true,
+	model = true,
+	multipart = true,
+	text = true,
+	video = true,
+}
+
+M.MIME_TYPES = MIME_TYPES
 
 ---@type table<integer, true>
 local TRAILING_PUNCTUATION = {
@@ -83,14 +95,14 @@ local TRAILING_PUNCTUATION = {
 	[BYTE.QUESTION] = true,
 	[BYTE.CLOSE_ROUND] = true,
 	[BYTE.CLOSE_SQUARE] = true,
-	[BYTE.CLOSE_CURLY] = true,
+	[BYTE.CLOSE_BRACE] = true,
 }
 
 ---@type table<integer, integer>
 local BRACKET_INDEX = {
 	[BYTE.CLOSE_ROUND] = 1,
 	[BYTE.CLOSE_SQUARE] = 2,
-	[BYTE.CLOSE_CURLY] = 3,
+	[BYTE.CLOSE_BRACE] = 3,
 }
 
 -- ============================================================================
@@ -174,6 +186,20 @@ end
 ---@return boolean
 function M.is_ascii_alnum(byte)
 	return M.is_ascii_alpha(byte) or M.is_ascii_digit(byte)
+end
+
+--- Whether a byte is an ASCII letter or UTF-8 byte.
+---@param byte integer|nil
+---@return boolean
+function M.is_alpha(byte)
+	return M.is_ascii_alpha(byte) or (byte ~= nil and byte >= BYTE.UTF8_START)
+end
+
+--- Whether a byte is an ASCII letter or digit, or UTF-8 byte.
+---@param byte integer|nil
+---@return boolean
+function M.is_alnum(byte)
+	return M.is_ascii_alnum(byte) or (byte ~= nil and byte >= BYTE.UTF8_START)
 end
 
 --- Whether a byte is a lowercase ASCII letter or digit.
@@ -376,9 +402,9 @@ local function get_bracket_balances(value, len)
 			square = square - 1
 		elseif byte == BYTE.CLOSE_SQUARE then
 			square = square + 1
-		elseif byte == BYTE.OPEN_CURLY then
+		elseif byte == BYTE.OPEN_BRACE then
 			curly = curly - 1
-		elseif byte == BYTE.CLOSE_CURLY then
+		elseif byte == BYTE.CLOSE_BRACE then
 			curly = curly + 1
 		end
 	end

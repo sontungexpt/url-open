@@ -345,7 +345,7 @@ local function parse_dependency_key(line)
     end
 
     -- The complete dotted key must be followed by an assignment.
-    if str_byte(line, pos) ~= BYTE.EQUAL then
+    if str_byte(line, pos) ~= BYTE.EQUALS then
         return nil
     end
 

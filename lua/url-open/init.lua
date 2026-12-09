@@ -1254,6 +1254,7 @@ function M.disable_highlighting(bufnr)
     end
 end
 
+--- Open the URL chosen by the cursor position.
 function M.open_url_under_cursor()
 	local logger = require("url-open.logger")
 	local win = api.nvim_get_current_win()
@@ -1283,38 +1284,6 @@ function M.open_url_under_cursor()
 		end
 	end)
 end
-
---- Open the URL chosen by the cursor position.
--- function M.open_url_under_cursor()
---     local logger = require("url-open.logger")
---     local win = api.nvim_get_current_win()
---     local bufnr = api.nvim_win_get_buf(win)
---     local pos = api.nvim_win_get_cursor(win)
---     local url
---
---     if api.nvim_buf_is_loaded(bufnr) and not is_buffer_skipped(bufnr) then
---         -- Reuse the cursor-row cache when valid; otherwise parse this row now.
---         -- `row_links()` never consumes `cursor.dirty`, so opening a link cannot
---         -- suppress a pending active-extmark refresh in the deferred flush.
---         local links = row_links(bufnr, pos[1] - 1)
---         local link = pick_link(links, pos[2])
---         url = link and link.url
---     end
---
---     if not url then
---         logger.warn("No URL found")
---         return
---     end
---
---     -- `vim.ui.open` is the only opener; a failure is logged, never retried.
---     local process, error_message = vim.ui.open(url)
---     if not process or error_message then
---         logger.error("Failed to open " .. url .. (error_message and (": " .. error_message) or ""))
---         return
---     end
---
---     logger.info("Opening " .. url)
--- end
 
 --- Setup the plugin.
 ---

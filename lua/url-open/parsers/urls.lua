@@ -128,7 +128,7 @@ local OPAQUE = {
 -- Bytes that may sit right before a bare `//host`: " ' ( = [ { ,
 local PROTO_BEFORE = {
 	[BYTE.DOUBLE_QUOTE] = true, [BYTE.SINGLE_QUOTE] = true, [BYTE.OPEN_ROUND] = true,
-	[BYTE.EQUAL] = true, [BYTE.OPEN_SQUARE] = true, [BYTE.OPEN_CURLY] = true,
+	[BYTE.EQUALS] = true, [BYTE.OPEN_SQUARE] = true, [BYTE.OPEN_BRACE] = true,
 	[BYTE.COMMA] = true,
 }
 

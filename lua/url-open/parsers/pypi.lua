@@ -189,7 +189,7 @@ local function find_dependency_array_open(line)
         then
             local pos = skip_space(line, index + key_len)
 
-            if str_byte(line, pos) == BYTE.EQUAL then
+            if str_byte(line, pos) == BYTE.EQUALS then
                 pos = skip_space(line, pos + 1)
 
                 if str_byte(line, pos) == BYTE.OPEN_SQUARE then

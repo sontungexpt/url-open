@@ -127,8 +127,9 @@ local os_getenv = uv.os_getenv
 local shared = require("url-open.parsers.shared.util")
 local trim_trailing_punctuation = shared.trim_trailing_punctuation
 local is_ascii_space = shared.is_ascii_space
-local is_ascii_alpha = shared.is_ascii_alpha
-local is_ascii_alnum = shared.is_ascii_alnum
+local is_alpha = shared.is_alpha
+local is_alnum = shared.is_alnum
+local MIME_TYPES = shared.MIME_TYPES
 local skip_space = shared.skip_space
 local skip_space_backwards = shared.skip_space_backwards
 
@@ -183,7 +184,7 @@ local BOUNDARY = {
 	[BYTE.EQUALS] = true,
 	[BYTE.OPEN_ROUND] = true,
 	[BYTE.OPEN_SQUARE] = true,
-	[BYTE.OPEN_CURLY] = true,
+	[BYTE.OPEN_BRACE] = true,
 	[BYTE.COMMA] = true,
 	[BYTE.SEMICOLON] = true,
 	[BYTE.PIPE] = true,
@@ -241,19 +242,6 @@ local HOST_TLDS = {
 }
 
 ---@type table<string, true>
-local MIME_TYPES = {
-	application = true,
-	audio = true,
-	font = true,
-	image = true,
-	message = true,
-	model = true,
-	multipart = true,
-	text = true,
-	video = true,
-}
-
----@type table<string, true>
 local PATH_ATTRIBUTES = {
 	src = true,
 	href = true,
@@ -281,53 +269,24 @@ local IS_COMPONENT = {
 -- Byte helpers
 -- ============================================================================
 
---- ASCII letter or UTF-8 byte.
----@param byte integer|nil
----@return boolean
-local function is_alpha(byte) return is_ascii_alpha(byte) or (byte ~= nil and byte >= BYTE.UTF8_START) end
-
----@param byte integer|nil
----@return boolean
-local function is_alnum(byte) return is_ascii_alnum(byte) or (byte ~= nil and byte >= BYTE.UTF8_START) end
-
 ---@param byte integer|nil
 ---@return boolean
 local function is_component(byte) return IS_COMPONENT[byte] == true or is_alnum(byte) end
 
---- Whether a byte is permitted inside a quoted path.
----@param byte integer|nil
----@return boolean
-local function is_quoted_path_byte(byte)
-	return is_component(byte)
-		or SEP[byte] == true
-		or byte == BYTE.SPACE
-		or byte == BYTE.TILDE
-		or byte == BYTE.OPEN_ROUND
-		or byte == BYTE.CLOSE_ROUND
-		or byte == BYTE.SINGLE_QUOTE
-end
+-- Quoted paths allow components, separators, spaces, `~`, `(`, `)` and `'`.
+local NOT_QUOTED_PATH = "[^%w._+@\128-\255%-" .. (IS_WINDOWS and "/\\\\" or "/") .. " ~()']"
+local COMPONENT_RUN = "^[%w._+@\128-\255%-]*"
+local ALNUM = "[%w\128-\255]"
+-- `user@host.tld:` (SCP-style): what must follow the `@`.
+local SCP_DOMAIN = "^[%a\128-\255]+%.[%a\128-\255]+:"
 
---- Validate quoted path bytes without constructing a Lua pattern.
 ---@param value string
 ---@return boolean
-local function is_quoted_path(value)
-	for index = 1, #value do
-		if not is_quoted_path_byte(str_byte(value, index)) then return false end
-	end
+local function is_quoted_path(value) return not str_find(value, NOT_QUOTED_PATH) end
 
-	return true
-end
-
---- Check whether a string contains at least one alphanumeric byte.
 ---@param value string
 ---@return boolean
-local function has_alnum(value)
-	for index = 1, #value do
-		if is_alnum(str_byte(value, index)) then return true end
-	end
-
-	return false
-end
+local function has_alnum(value) return str_find(value, ALNUM) ~= nil end
 
 -- ============================================================================
 -- Small helpers
@@ -429,55 +388,33 @@ end
 local function is_non_path_reference(raw, first, last, separator)
 	first, last = first or 1, last or #raw
 
-	local colon
+	local colon = str_find(raw, ":", first, true)
 
-	for index = first, last do
-		if str_byte(raw, index) == BYTE.COLON then
-			colon = colon or index
+	if not colon or colon > last then return false end
 
-			-- The generic URL parser owns scheme-based URLs.
-			if str_byte(raw, index + 1) == BYTE.SLASH and str_byte(raw, index + 2) == BYTE.SLASH then
-				return true
-			end
+	-- The generic URL parser owns scheme-based URLs.
+	local scheme = str_find(raw, "://", colon, true)
 
-			-- Match SCP-style user@host.tld: without allocating.
-			local pos, end_pos = index - 1, index - 1
+	if scheme and scheme <= last then return true end
 
-			while pos >= first and is_alpha(str_byte(raw, pos)) do
-				pos = pos - 1
-			end
+	-- ... and SCP-style `user@host.tld:`.
+	local at = str_find(raw, "@", first, true)
 
-			if pos < end_pos and str_byte(raw, pos) == BYTE.DOT then
-				pos = pos - 1
-				end_pos = pos
+	while at and at <= last do
+		if at > first and is_alpha(str_byte(raw, at - 1)) then
+			local _, finish = str_find(raw, SCP_DOMAIN, at + 1)
 
-				while pos >= first and is_alpha(str_byte(raw, pos)) do
-					pos = pos - 1
-				end
-
-				if pos < end_pos and str_byte(raw, pos) == BYTE.AT then
-					pos = pos - 1
-					end_pos = pos
-
-					while pos >= first and is_alpha(str_byte(raw, pos)) do
-						pos = pos - 1
-					end
-
-					if pos < end_pos then return true end
-				end
-			end
+			if finish and finish <= last then return true end
 		end
+
+		at = str_find(raw, "@", at + 1, true)
 	end
 
-	if not colon then return false end
-
 	-- A Windows drive prefix is a filesystem root, not a URI scheme.
-	local drive_letter = str_byte(raw, colon - 1)
-
 	if
 		IS_WINDOWS
 		and SEP[str_byte(raw, colon + 1)]
-		and is_alpha(drive_letter)
+		and is_alpha(str_byte(raw, colon - 1))
 		and (colon == first + 1 or BOUNDARY[str_byte(raw, colon - 2)])
 	then
 		return false
@@ -783,13 +720,7 @@ local function may_start_path(raw, start)
 		return false
 	end
 
-	local finish = start + 1
-
-	while is_component(str_byte(raw, finish)) do
-		finish = finish + 1
-	end
-
-	finish = finish - 1
+	local _, finish = str_find(raw, COMPONENT_RUN, start + 1)
 
 	if not SEP[str_byte(raw, finish + 1)] then return false end
 
@@ -1261,9 +1192,7 @@ local function scan_quoted(scan, line)
 
 				-- Markdown code spans may contain an independently quoted path:
 				--   `"path with spaces/file.lua"`
-				--
-				-- Strip only the matching inner quote pair. Keep the original
-				-- source positions so the resulting link span remains accurate.
+				-- Strip only the matching inner quote pair; source positions stay accurate.
 				if quote == BACKTICK then
 					local inner_quote = str_byte(line, first)
 
@@ -1285,8 +1214,7 @@ local function scan_quoted(scan, line)
 
 						if kind then add_path(scan, first - 1, value, kind, normalized) end
 
-						-- Mask the complete outer quoted region to avoid scanning
-						-- its contents again as ordinary tokens.
+						-- Mask the whole quoted region so its contents are not rescanned as tokens.
 						parts = parts or {}
 
 						part_count = part_count + 1
@@ -1349,6 +1277,10 @@ end
 -- Parser
 -- ============================================================================
 
+-- Reused by every `parse` call (never re-entered); holds no state between calls.
+---@type url-open.parser.Path.PathScan
+local SCAN = {}
+
 ---@type url-open.Parser
 return {
 	--- Validate existence only when this candidate conflicts with another.
@@ -1363,10 +1295,9 @@ return {
 
 		if not attributes and not str_find(scan_line, SEP_PATTERN) then return nil end
 
-		---@type url-open.parser.Path.PathScan
-		local scan = {
-			bufnr = bufnr,
-		}
+		local scan = SCAN
+
+		scan.bufnr, scan.base_dir, scan.links = bufnr, nil, nil
 
 		if attributes then scan_attributes(scan, line, attributes) end
 

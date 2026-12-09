@@ -5,7 +5,6 @@
 --- modules are not required until one of their implementation fields is read.
 
 local type, pairs = type, pairs
-local str_find = string.find
 local islist = vim.islist
 local list_contains = vim.list_contains
 
