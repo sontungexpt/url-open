@@ -81,8 +81,8 @@ require("url-open").setup({
 
     -- Opening behavior.
     opener = {
-        split = "right",           -- "left", "right", "above", or "below"
-        confirm = true,            -- confirmation is always required
+        split = "right",         -- "left", "right", "above", or "below"
+        confirm = true,          -- retained for compatibility; confirmation is always required
         default_yes = false,     -- true preselects Yes; false preselects No
     },
 
@@ -301,15 +301,16 @@ separator to make it explicit.
 > folder (`ZDOTDIR`), or any file named `.zshrc`. Other parsers only run on the
 > files listed above.
 
-A plain-text reference with an example of every supported format is in
-[`docs/supported-formats.txt`](./docs/supported-formats.txt).
+For manual parser fixtures and expected valid/invalid matches, see
+[`docs/test/README.md`](./docs/test/README.md).
 
 ## Opening and safety
 
-Before opening a URL or path, `url-open` asks for confirmation. Press `y` to
-continue or `n` to cancel. Enter uses `opener.default_yes`, which defaults
-to `false`; set it to `true` to make **Yes** the preselected choice.
-Confirmation is always required.
+Before opening a URL or path, `url-open` asks for confirmation. For normal
+targets, press `y` to continue or `n` to cancel. Enter uses
+`opener.default_yes`, which defaults to `false`; set it to `true` to make
+**Yes** the preselected choice. Confirmation is always required
+(`opener.confirm` is retained for compatibility and cannot disable it).
 
 Files that may run code or contain active content show a warning. Press `y` to
 view the file in Neovim or `o` to open it with your default application, which
@@ -640,7 +641,7 @@ compete. Resolution order:
 
 1. Lower `priority` wins (a link's own `priority` overrides its parser's default).
 2. Longer ranges win when priorities are equal.
-3. Earlier discovery order breaks remaining ties (parsers run in config order).
+3. Earlier discovery order breaks remaining ties.
 
 A link that overlaps an already accepted link is skipped. Any other candidate
 is passed to its parser's optional `verify_on_conflict` callback, which can
