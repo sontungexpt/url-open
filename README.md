@@ -798,7 +798,7 @@ end, { desc = "Open URL under cursor" })
 
 | v1 option | v2 replacement | Notes |
 | --- | --- | --- |
-| `open_app` | Removed | v2 uses `vim.ui.open` only; no browser selection |
+| `open_app` | `cmd` | Command argv list; target is appended (e.g. `cmd = { "firefox" }`); `nil` uses the OS default |
 | `open_only_when_cursor_on_url` | `exact_cursor_match` | Same meaning, renamed |
 | `highlight_url.all_urls` | `highlight.link` | `boolean`; style `UrlOpenLink` instead of setting `fg`/`bg`/`underline` |
 | `highlight_url.cursor_move` | `highlight.active` | `boolean`; style `UrlOpenLinkActive` instead of setting `fg`/`bg`/`underline` |
@@ -824,6 +824,7 @@ require("url-open").setup({
 ```lua
 require("url-open").setup({
     exact_cursor_match = false,
+    cmd = nil, -- or { "firefox" }
     highlight = {
         link   = true,
         active = true,
