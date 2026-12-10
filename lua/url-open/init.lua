@@ -36,7 +36,6 @@ local ACTIVE_LINK_NAMESPACE = api.nvim_create_namespace("url-open-cursor")
 
 local DEBOUNCE_MS = 100
 local DEFAULT_PRIORITY = 999
-local BYTE_CARET = require("url-open.parsers.shared.util").BYTE.CARET
 
 -- ============================================================================
 -- State
@@ -270,7 +269,7 @@ local function find_pattern_matches(str, patterns)
         --- @cast pattern string
         -- `string.find` anchors `^` at `init`, so an anchored pattern may only
         -- match once, at the start of the line.
-        local anchored = str_byte(pattern, 1) == BYTE_CARET
+        local anchored = str_byte(pattern, 1) == 94 -- "^"
         local init = 1
 
         while init <= str_len + 1 do
@@ -802,41 +801,8 @@ local function render_active_link(force)
 end
 
 -- ============================================================================
--- Rendering
+-- Buffer lifecycle
 -- ============================================================================
-
---- Render links in a visible, half-open row range.
----
---- @param bufnr integer
---- @param first_row integer
---- @param last_row integer
---- @param parsers url-open.ParserSpec[]
---- @param parser_count integer
-local function render_links_in_range(bufnr, first_row, last_row, parsers, parser_count)
-    Renderer.clear(bufnr, LINK_NAMESPACE, first_row, last_row)
-
-    if config.highlight.link == false or parser_count == 0 then return end
-
-    local links, count = collect_links(bufnr, first_row, last_row, parsers, parser_count)
-    if count > 0 then Renderer.render_many(bufnr, LINK_NAMESPACE, links) end
-end
-
---- Get the visible rows of a window.
----
---- @param win integer
---- @param line_count integer
---- @return integer|nil first
---- @return integer|nil last
-local function visible_row_range(win, line_count)
-    local info = fn.getwininfo(win)[1]
-    if not info then return nil, nil end
-
-    local first = info.topline - 1
-    local last = min(info.botline, line_count)
-    if first >= last then return nil, nil end
-
-    return first, last
-end
 
 --- Clear every highlight mark owned by a buffer.
 ---
@@ -861,6 +827,43 @@ end
 local function forget_buffer(bufnr)
     buffers[bufnr] = nil
     clear_cursor_state(bufnr)
+end
+
+-- ============================================================================
+-- Rendering
+-- ============================================================================
+
+--- Get the visible rows of a window.
+---
+--- @param win integer
+--- @param line_count integer
+--- @return integer|nil first
+--- @return integer|nil last
+local function visible_row_range(win, line_count)
+    local info = fn.getwininfo(win)[1]
+    if not info then return nil, nil end
+
+    local first = info.topline - 1
+    local last = min(info.botline, line_count)
+    if first >= last then return nil, nil end
+
+    return first, last
+end
+
+--- Render links in a visible, half-open row range.
+---
+--- @param bufnr integer
+--- @param first_row integer
+--- @param last_row integer
+--- @param parsers url-open.ParserSpec[]
+--- @param parser_count integer
+local function render_links_in_range(bufnr, first_row, last_row, parsers, parser_count)
+    Renderer.clear(bufnr, LINK_NAMESPACE, first_row, last_row)
+
+    if config.highlight.link == false or parser_count == 0 then return end
+
+    local links, count = collect_links(bufnr, first_row, last_row, parsers, parser_count)
+    if count > 0 then Renderer.render_many(bufnr, LINK_NAMESPACE, links) end
 end
 
 -- ============================================================================
