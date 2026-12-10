@@ -78,9 +78,13 @@ require("url-open").setup({
     -- Enabled by default; set to `false` if you prefer your own mapping.
     native_mapping = true,
 
-    -- System command used to open URLs/paths. nil uses the OS default.
-    -- The target is appended as the last argument.
-    cmd = nil, -- e.g. { "xdg-open" } or { "firefox", "--new-tab" }
+    -- System command used to open URLs/paths.
+    -- string[]: target is appended automatically.
+    -- function(target): returns argv; return `true` as 2nd value to use argv as-is (no append).
+    -- nil: use the OS default.
+    cmd = nil,
+    -- cmd = { "xdg-open" }                          -- -> { "xdg-open", target }
+    -- cmd = function(target) return { "xdg-open", target }, true end
 
     -- Confirmation/safety prompt.
     confirm = {
@@ -328,23 +332,30 @@ When disabled, targets are opened directly with the system command (async, via
 `vim.system`) and command errors are reported, but without confirmation or
 safety review.
 
-To use a custom system command, set `cmd` (command argv list). The target is
-appended as the last argument:
+To use a custom opener command, set `cmd`. It can be:
+- an argv list (table) — the target is appended automatically
+- a function `(target) -> argv, raw?` — returns argv; if `raw == true` it is used as-is, otherwise target is appended
+
+If `cmd` is `nil` (default), the OS handler is used.
 
 ```lua
 require("url-open").setup({
-    cmd = { "xdg-open" },
-    -- or: cmd = { "firefox", "--new-tab" },
+    cmd = { "xdg-open" }, -- becomes: { "xdg-open", target }
+    -- cmd = { "firefox", "--new-tab" }
+    -- cmd = function(target)
+    --     return { "firefox", "--new-tab", target }, true -- raw: use as-is
+    -- end
 })
 ```
 
-Files that may run code or contain active content show a warning. Press `y` to
-view the file in Neovim or `O` to open it with your default application, which
-may run code or perform actions from the file. Binary files shown in Neovim are
-read-only. Other binary files, such as PNG images, open with the default
-application after confirmation. `confirm.split` chooses where files shown in
-Neovim open: `"left"`, `"right"`, `"above"`, or `"below"`. Missing or invalid
-targets are reported as errors.
+For risky files (executable/active content), `url-open` shows a warning:
+- `y` — open in Neovim (safer; binary files are read-only)
+- `O` — open with the default application (may run code/actions)
+
+Normal binary files (for example PNG images) open with the default application
+after confirmation. `confirm.split` controls where Neovim opens files: `"left"`,
+`"right"`, `"above"`, or `"below"`. Missing or invalid targets are reported as
+errors.
 
 ## Cursor matching
 
@@ -800,7 +811,7 @@ end, { desc = "Open URL under cursor" })
 
 | v1 option | v2 replacement | Notes |
 | --- | --- | --- |
-| `open_app` | `cmd` | Command argv list; target is appended (e.g. `cmd = { "firefox" }`); `nil` uses the OS default |
+| `open_app` | `cmd` | Command argv list (target appended), or function `(target) -> full argv`; `nil` uses the OS default |
 | `open_only_when_cursor_on_url` | `exact_cursor_match` | Same meaning, renamed |
 | `highlight_url.all_urls` | `highlight.link` | `boolean`; style `UrlOpenLink` instead of setting `fg`/`bg`/`underline` |
 | `highlight_url.cursor_move` | `highlight.active` | `boolean`; style `UrlOpenLinkActive` instead of setting `fg`/`bg`/`underline` |
@@ -826,7 +837,7 @@ require("url-open").setup({
 ```lua
 require("url-open").setup({
     exact_cursor_match = false,
-    cmd = nil, -- or { "firefox" }
+    cmd = nil, -- or { "firefox" } / function() return { "firefox" } end
     highlight = {
         link   = true,
         active = true,

@@ -5,7 +5,8 @@ local vim = vim
 local type = type
 
 ---@class url-open.opener.SystemOpts
----@field cmd? string[] Custom system command; the target is appended as the last argument.
+---@field cmd? string[] Custom system command argv.
+---@field raw? boolean When true, use `cmd` as-is (do not append target).
 
 local M = {}
 
@@ -29,11 +30,12 @@ function M.open(path, opts, on_done)
 		path = vim.fs.normalize(path)
 	end
 
-	local cmd
-	local base = opts and opts.cmd
-	if base then
-		---@cast base string[]
-		cmd = vim.list_extend(vim.deepcopy(base), { path })
+	local cmd = opts and opts.cmd
+	if cmd then
+		--- @cast opts table
+		if not opts.raw then
+			cmd = vim.list_extend(vim.deepcopy(cmd), { path })
+		end
 	else
 		local open_cmd, err = vim.ui._get_open_cmd()
 		if not open_cmd then

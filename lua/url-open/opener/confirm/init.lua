@@ -980,7 +980,7 @@ local function access_error_plan(target, err)
 	if text:find("ENOENT", 1, true) or text:find("ENOTDIR", 1, true)
 		or text:find("no such file or directory", 1, true) or text:find("not a directory", 1, true)
 	then
-		return { action = "cancelled", target = target, reason = "This path does not exist." }
+		return blocked_plan(target, "This path does not exist: " .. printable(target))
 	end
 	return blocked_plan(
 		target,
@@ -1162,12 +1162,12 @@ end
 --- Execute an approved plan. An OS-handler failure returns a separately
 --- confirmable fallback plan instead of opening it silently.
 ---@param plan url-open.confirm.Plan
----@param cmd? string[]
+---@param opts? url-open.opener.SystemOpts
 ---@param on_done fun(ok: boolean, err: string|nil, result_plan: url-open.confirm.Plan|nil)
-local function execute(plan, cmd, on_done)
+local function execute(plan, opts, on_done)
 	if plan.action == "os" then
 		---@cast plan url-open.confirm.SystemPlan
-		require("url-open.opener.system").open(plan.target, { cmd = cmd }, function(ok, result)
+		require("url-open.opener.system").open(plan.target, opts, function(ok, result)
 			if ok then
 				on_done(true, nil, plan)
 			else
@@ -1295,14 +1295,12 @@ local function unsafe_system_plan(plan)
 		default_yes = false,
 		revalidate = function()
 			local fresh = plan_path(target)
-			if fresh.action == "cancelled" then
-				return fresh
-			end
 			if fresh.action == "view" and fresh.source_kind == "file"
 				and fresh.target == target and fresh.fingerprint == plan.fingerprint
 				and fresh.identity and plan.identity
 				and not file_snapshot_changed(plan.identity, fresh.identity)
 			then
+				---@cast fresh url-open.confirm.BufferPlan
 				return unsafe_system_plan(fresh)
 			end
 			return fresh
@@ -1368,18 +1366,14 @@ function M.open(input, opts, on_done)
 	local label = printable(plan.target or (type(input) == "string" and input or inspect_input(input)))
 
 	---@param p url-open.confirm.Plan
-	---@param missing_reason string
 	---@return string|nil
-	local function blocked_reason(p, missing_reason)
-		if p.action == "cancelled" then
-			return missing_reason
-		end
+	local function blocked_reason(p)
 		if p.action == "blocked" then
 			return p.reason or p.text or ("This target cannot be opened: " .. label)
 		end
 	end
 
-	local err = blocked_reason(plan, "Could not find this path: " .. label)
+	local err = blocked_reason(plan)
 	if err then
 		finish("error", err)
 		return
@@ -1404,7 +1398,7 @@ function M.open(input, opts, on_done)
 	---@param retries integer
 	run_approved = function(approved, retries)
 		local current = revalidate_plan(approved)
-		local current_err = blocked_reason(current, "This path no longer exists: " .. label)
+		local current_err = blocked_reason(current)
 		if current_err then
 			finish("error", current_err)
 			return
@@ -1419,11 +1413,12 @@ function M.open(input, opts, on_done)
 			return
 		end
 
-		execute(current, opts and opts.cmd or config.cmd, function(opened, open_err, result_plan)
+		local open_opts = { cmd = opts and opts.cmd or config.cmd, raw = opts and opts.raw }
+		execute(current, open_opts, function(opened, open_err, result_plan)
 			if not opened and current.action == "view" and current.revalidate then
 				-- Detect a change between the last validation and the final file read.
 				local fresh = revalidate_plan(current)
-				local fresh_err = blocked_reason(fresh, "This path no longer exists: " .. label)
+				local fresh_err = blocked_reason(fresh)
 				if fresh_err then
 					finish("error", fresh_err)
 					return

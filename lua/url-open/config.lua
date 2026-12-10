@@ -58,7 +58,8 @@ local config = {
         github = {
             path = "url-open.parsers.github",
             enabled = function(_, bufname)
-                if vim.fs.basename(bufname) == ".zshrc" then
+                local basename = vim.fs.basename(bufname)
+                if basename == ".zshrc" then
                     return true
                 end
 

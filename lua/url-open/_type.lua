@@ -61,7 +61,7 @@
 ---@class url-open.Config
 ---@field exact_cursor_match boolean true: pick a link only when the cursor is on it; false: fall back to the nearest link to the right, then the last one on the row
 ---@field native_mapping boolean create a native `gx` keymap that opens the URL under the cursor
----@field cmd? string[] Custom system command; the target is appended as the last argument. When nil, uses the platform default.
+---@field cmd? string[]|fun(path: string): string[] Custom system command argv, or a function that receives the target and returns the full argv. When nil, uses the platform default.
 ---@field confirm url-open.Config.Confirm Confirmation/safety UI options
 ---@field highlight url-open.Config.HighlightGroups highlight settings
 ---@field excluded  url-open.Config.Excluded buffers to skip
@@ -70,7 +70,7 @@
 ---@class url-open.Options
 ---@field exact_cursor_match? boolean see `url-open.Config`
 ---@field native_mapping? boolean see `url-open.Config`
----@field cmd? string[] see `url-open.Config`
+---@field cmd? string[]|fun(path: string): string[] see `url-open.Config`
 ---@field confirm? url-open.Config.Confirm|{ enabled?: boolean, split?: url-open.Config.Confirm.SplitDirection, default_yes?: boolean } confirm overrides
 ---@field highlight? { link?: boolean, active?: boolean } highlight overrides
 ---@field excluded?  url-open.Config.Excluded buffers to skip

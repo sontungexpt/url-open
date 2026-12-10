@@ -38,10 +38,6 @@
 ---@field prompt? url-open.confirm.Prompt Confirmation prompt to display.
 ---@field revalidate? fun(): url-open.confirm.Plan Recompute the plan before executing it.
 
---- Plan for a target that was cancelled/rejected before execution.
----@class url-open.confirm.CancelledPlan: url-open.confirm.PlanBase
----@field action "cancelled" Plan action.
-
 --- Plan for a target that cannot be opened (invalid/unsupported/blocked).
 ---@class url-open.confirm.BlockedPlan: url-open.confirm.PlanBase
 ---@field action "blocked" Plan action.
@@ -62,4 +58,4 @@
 ---@field fallback? fun(): url-open.confirm.Plan Fallback plan when the system opener fails.
 
 --- Union of all confirm-module plan variants.
----@alias url-open.confirm.Plan url-open.confirm.SystemPlan|url-open.confirm.BufferPlan|url-open.confirm.BlockedPlan|url-open.confirm.CancelledPlan
+---@alias url-open.confirm.Plan url-open.confirm.SystemPlan|url-open.confirm.BufferPlan|url-open.confirm.BlockedPlan

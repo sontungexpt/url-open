@@ -1275,7 +1275,17 @@ function M.open_url_under_cursor()
     end
 
     local confirm = config.confirm
-    local opts = { cmd = config.cmd }
+    local cmd = config.cmd
+    local raw = false
+    if type(cmd) == "function" then
+        local ok, res, is_raw = pcall(cmd, url)
+        if not ok then
+            logger.error("cmd function error: " .. tostring(res))
+            return
+        end
+        cmd, raw = res, is_raw == true
+    end
+    local opts = { cmd = cmd, raw = raw }
     if not confirm or confirm.enabled == false then
         require("url-open.opener.system").open(url, opts, function(ok, result)
             if not ok then
