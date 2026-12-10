@@ -38,7 +38,7 @@ local api = vim.api
 local fs = vim.fs
 local bit = require("bit")
 local band, bor = bit.band, bit.bor
-local uri_to_fname = vim.uri_to_fname
+local uri_to_fname = vim.uri.to_fname or vim.uri_to_fname
 
 local sysname = uv.os_uname().sysname:lower()
 local IS_WINDOWS = not not (sysname:find('windows') or sysname:find('mingw'))
