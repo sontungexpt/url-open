@@ -416,7 +416,6 @@ The confirmation window uses these groups:
 | `UrlOpenConfirmTitleWarning` | warning window title | `#D8AD70` on `#24231F`, bold |
 | `UrlOpenConfirmFooter` | action keys and labels | links to `FloatFooter` |
 | `UrlOpenConfirmLink` | `Host:` and `Target:` values | `#91B5BF` |
-| `UrlOpenConfirmBanner` | informational banner text | `#A6AAA0` |
 | `UrlOpenConfirmWarning` | warning text | `#D8AD70`, bold |
 
 These groups are defined with `default = true` too. Override any of them

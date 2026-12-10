@@ -21,7 +21,6 @@ local PALETTE = {
         UrlOpenConfirmTitleWarning = { fg = "#D8AD70", bg = "#24231F", bold = true },
         UrlOpenConfirmFooter = { link = "FloatFooter" },
         UrlOpenConfirmLink = { fg = "#91B5BF" },
-        UrlOpenConfirmBanner = { fg = "#A6AAA0" },
         UrlOpenConfirmWarning = { fg = "#D8AD70", bold = true },
     },
     links = {

@@ -207,11 +207,19 @@ local function open_readonly(path)
 	end
 
 	local constants = uv.constants or {}
-	local flags, nonblock, nofollow = constants.O_RDONLY, constants.O_NONBLOCK, constants.O_NOFOLLOW
-	if type(flags) ~= "number" or type(nonblock) ~= "number" or type(nofollow) ~= "number" then
-		return nil, "safe nonblocking no-follow file-open flags are unavailable"
+	local flags = constants.O_RDONLY
+	if type(flags) ~= "number" then
+		return nil, "safe read-only file-open flag is unavailable"
 	end
-	return uv.fs_open(path, bor(flags, nonblock, nofollow), 0)
+
+	local open_flags = flags
+	if type(constants.O_NONBLOCK) == "number" then
+		open_flags = bor(open_flags, constants.O_NONBLOCK)
+	end
+	if type(constants.O_NOFOLLOW) == "number" then
+		open_flags = bor(open_flags, constants.O_NOFOLLOW)
+	end
+	return uv.fs_open(path, open_flags, 0)
 end
 
 ---@param path string
@@ -818,6 +826,7 @@ local function os_plan(opts)
 	if default_yes == nil then
 		default_yes = config.confirm.default_yes
 	end
+	---@type url-open.confirm.SystemPlan
 	return {
 		action = "os",
 		target = opts.target,
@@ -1136,7 +1145,6 @@ local function open_file_buffer(plan)
 		return false, "url-open could not open a new window for this file."
 	end
 
-	vim.bo[buf].modeline = false
 	if binary then
 		vim.bo[buf].modifiable = false
 		vim.bo[buf].readonly = true
@@ -1152,6 +1160,7 @@ end
 ---@param on_done fun(ok: boolean, err: string|nil, result_plan: url-open.confirm.Plan|nil)
 local function execute(plan, cmd, on_done)
 	if plan.action == "os" then
+		---@cast plan url-open.confirm.SystemPlan
 		require("url-open.opener.system").open(plan.target, { cmd = cmd }, function(ok, result)
 			if ok then
 				on_done(true, nil, plan)
@@ -1162,6 +1171,7 @@ local function execute(plan, cmd, on_done)
 		return
 	end
 	if plan.action == "view" then
+		---@cast plan url-open.confirm.BufferPlan
 		local ok, err = open_file_buffer(plan)
 		on_done(ok, err, ok and plan or nil)
 		return
@@ -1184,6 +1194,7 @@ local function prompt_for_plan(plan, label, changed)
 		or ""
 
 	if plan.action == "os" and plan.prompt then
+		---@cast plan url-open.confirm.SystemPlan
 		return {
 			title = plan.prompt.title,
 			host = plan.prompt.host,
@@ -1195,6 +1206,7 @@ local function prompt_for_plan(plan, label, changed)
 	end
 
 	if plan.action == "view" then
+		---@cast plan url-open.confirm.BufferPlan
 		local reason = plan.reason or "url-open could not verify this file."
 		local unsafe_file = plan.unsafe == true and plan.source_kind == "file"
 		local target = printable(plan.target or label)
