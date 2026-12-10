@@ -343,8 +343,8 @@ view the file in Neovim or `O` to open it with your default application, which
 may run code or perform actions from the file. Binary files shown in Neovim are
 read-only. Other binary files, such as PNG images, open with the default
 application after confirmation. `confirm.split` chooses where files shown in
-Neovim open: `"left"`, `"right"`, `"above"`, or `"below"`. Missing paths are
-reported as errors.
+Neovim open: `"left"`, `"right"`, `"above"`, or `"below"`. Missing or invalid
+targets are reported as errors.
 
 ## Cursor matching
 
