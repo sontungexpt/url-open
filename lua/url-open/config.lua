@@ -256,7 +256,8 @@ M.override = function(override)
             vim.log.levels.WARN,
             { title = "url-open" }
         )
-        config.confirm = vim.tbl_deep_extend("force", config.confirm, override.opener)
+        override.confirm = override.opener
+        override.opener = nil
     end
 
     for key, value in pairs(override) do
