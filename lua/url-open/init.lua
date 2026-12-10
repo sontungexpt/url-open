@@ -86,7 +86,7 @@ do
         end,
     })
     api.nvim_create_autocmd("BufWipeout", {
-        group = api.nvim_create_augroup("url-open-bufwipeout", { clear = true }),
+        group = api.nvim_create_augroup("url-open.bufwipeout", { clear = true }),
         callback = function(args)
             buffers[args.buf] = nil
         end,
@@ -1043,7 +1043,7 @@ local function attach_buffer_tracking(bufnr)
 
         on_reload = function(_, buf)
             local cur = buffers[buf]
-            if cur.token ~= token then return true end
+            if cur.token ~= token then return end
             if not enabled then return end
 
             if is_buffer_skipped(buf) then
