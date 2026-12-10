@@ -4,11 +4,14 @@
 local vim = vim
 local type = type
 
+---@class url-open.opener.SystemOpts
+---@field cmd? string[] Custom system command; the target is appended as the last argument.
+
 local M = {}
 
 --- Open a URL or local path with the system handler.
 ---@param path any
----@param opts? { cmd?: string[] }
+---@param opts? url-open.opener.SystemOpts
 ---@param on_done fun(ok: boolean, result: string)
 ---@overload fun(path: any, on_done: fun(ok: boolean, result: string))
 function M.open(path, opts, on_done)

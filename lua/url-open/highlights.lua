@@ -10,19 +10,19 @@ local pairs = pairs
 
 local M = {}
 
--- One low-saturation palette shared by the opener UI and inline links.
+-- One low-saturation palette shared by the confirm UI and inline links.
 -- These groups are intentionally independent of LSP, Treesitter, and
 -- diagnostic highlight namespaces. `default = true` respects user overrides.
 local PALETTE = {
-    opener = {
-        UrlOpenFloatBorder = { link = "FloatBorder" },
-        UrlOpenFloatBorderWarning = { fg = "#B58E5D" },
-        UrlOpenFloatTitle = { link = "FloatTitle" },
-        UrlOpenFloatTitleWarning = { fg = "#D8AD70", bg = "#24231F", bold = true },
-        UrlOpenFloatFooter = { link = "FloatFooter" },
-        UrlOpenFloatLink = { fg = "#91B5BF" },
-        UrlOpenFloatBanner = { fg = "#A6AAA0" },
-        UrlOpenFloatWarning = { fg = "#D8AD70", bold = true },
+    confirm = {
+        UrlOpenConfirmBorder = { link = "FloatBorder" },
+        UrlOpenConfirmBorderWarning = { fg = "#B58E5D" },
+        UrlOpenConfirmTitle = { link = "FloatTitle" },
+        UrlOpenConfirmTitleWarning = { fg = "#D8AD70", bg = "#24231F", bold = true },
+        UrlOpenConfirmFooter = { link = "FloatFooter" },
+        UrlOpenConfirmLink = { fg = "#91B5BF" },
+        UrlOpenConfirmBanner = { fg = "#A6AAA0" },
+        UrlOpenConfirmWarning = { fg = "#D8AD70", bold = true },
     },
     links = {
         UrlOpenLink = { underline = true },
@@ -55,7 +55,7 @@ api.nvim_create_autocmd("ColorScheme", {
 })
 
 --- Activate one palette section. Repeated calls are effectively free.
----@param section "opener"|"links"
+---@param section "confirm"|"links"
 function M.ensure(section)
     if active[section] then
         return

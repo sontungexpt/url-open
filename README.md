@@ -310,20 +310,23 @@ For manual parser fixtures and expected valid/invalid matches, see
 
 ## Opening and safety
 
-By default, before opening a URL or path, `url-open` asks for confirmation. For
-normal targets, press `y` to continue or `n` to cancel. Enter uses
-`confirm.default_yes`, which defaults to `false`; set it to `true` to make
-**Yes** the preselected choice.
+**Recommended (default):** keep confirmation enabled (`confirm.enabled = true`).
+Before opening a URL or path, `url-open` asks for confirmation and applies
+safety checks. For normal targets, press `y` to continue or `n` to cancel.
+Enter uses `confirm.default_yes`, which defaults to `false`; set it to `true`
+to make **Yes** the preselected choice.
 
-To bypass the confirmation and safety checks entirely, set
-`confirm.enabled = false`. Targets are opened directly with the system command (async, via `vim.system`) and report command errors, but without
-confirmation or safety review:
+Only disable confirmation if you trust your targets and want direct opens:
 
 ```lua
 require("url-open").setup({
-    confirm = { enabled = false },
+    confirm = { enabled = false }, -- skips confirmation/safety checks
 })
 ```
+
+When disabled, targets are opened directly with the system command (async, via
+`vim.system`) and command errors are reported, but without confirmation or
+safety review.
 
 To use a custom system command, set `cmd` (command argv list). The target is
 appended as the last argument:
@@ -401,27 +404,27 @@ above.
 Set `link = false` or `active = false` to hide that highlight. Detection and
 opening still work.
 
-### Opener UI
+### Confirm UI
 
 The confirmation window uses these groups:
 
 | Group | Purpose | Default style |
 | --- | --- | --- |
-| `UrlOpenFloatBorder` | normal window border | links to `FloatBorder` |
-| `UrlOpenFloatBorderWarning` | warning window border | `#B58E5D` |
-| `UrlOpenFloatTitle` | normal window title | links to `FloatTitle` |
-| `UrlOpenFloatTitleWarning` | warning window title | `#D8AD70` on `#24231F`, bold |
-| `UrlOpenFloatFooter` | action keys and labels | links to `FloatFooter` |
-| `UrlOpenFloatLink` | `Host:` and `Target:` values | `#91B5BF` |
-| `UrlOpenFloatBanner` | informational banner text | `#A6AAA0` |
-| `UrlOpenFloatWarning` | warning text | `#D8AD70`, bold |
+| `UrlOpenConfirmBorder` | normal window border | links to `FloatBorder` |
+| `UrlOpenConfirmBorderWarning` | warning window border | `#B58E5D` |
+| `UrlOpenConfirmTitle` | normal window title | links to `FloatTitle` |
+| `UrlOpenConfirmTitleWarning` | warning window title | `#D8AD70` on `#24231F`, bold |
+| `UrlOpenConfirmFooter` | action keys and labels | links to `FloatFooter` |
+| `UrlOpenConfirmLink` | `Host:` and `Target:` values | `#91B5BF` |
+| `UrlOpenConfirmBanner` | informational banner text | `#A6AAA0` |
+| `UrlOpenConfirmWarning` | warning text | `#D8AD70`, bold |
 
 These groups are defined with `default = true` too. Override any of them
 directly:
 
 ```lua
-vim.api.nvim_set_hl(0, "UrlOpenFloatBorderWarning", { fg = "#E0A458" })
-vim.api.nvim_set_hl(0, "UrlOpenFloatLink", { fg = "#7aa2f7", bold = true })
+vim.api.nvim_set_hl(0, "UrlOpenConfirmBorderWarning", { fg = "#E0A458" })
+vim.api.nvim_set_hl(0, "UrlOpenConfirmLink", { fg = "#7aa2f7", bold = true })
 ```
 
 All groups are activated only when their feature is first used and are restored
