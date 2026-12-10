@@ -78,12 +78,15 @@ require("url-open").setup({
     -- Enabled by default; set to `false` if you prefer your own mapping.
     native_mapping = true,
 
-    -- Opening behavior.
-    opener = {
-        enabled = true,          -- false skips confirmation and opens with vim.ui.open
-        split = "right",         -- "left", "right", "above", or "below"
-        confirm = true,          -- retained for compatibility; confirmation is always required
-        default_yes = false,     -- true preselects Yes; false preselects No
+    -- System command used to open URLs/paths. nil uses the OS default.
+    -- The target is appended as the last argument.
+    cmd = nil, -- e.g. { "xdg-open" } or { "firefox", "--new-tab" }
+
+    -- Confirmation/safety prompt.
+    confirm = {
+        enabled = true,      -- false skips confirmation/safety checks and opens directly
+        split = "right",     -- "left", "right", "above", or "below" (Neovim view)
+        default_yes = false, -- true preselects Yes; false preselects No
     },
 
     -- Highlight groups. Defined lazily with `default = true`, so your
@@ -309,18 +312,26 @@ For manual parser fixtures and expected valid/invalid matches, see
 
 By default, before opening a URL or path, `url-open` asks for confirmation. For
 normal targets, press `y` to continue or `n` to cancel. Enter uses
-`opener.default_yes`, which defaults to `false`; set it to `true` to make
-**Yes** the preselected choice. Confirmation is always required
-(`opener.confirm` is retained for compatibility and cannot disable it).
+`confirm.default_yes`, which defaults to `false`; set it to `true` to make
+**Yes** the preselected choice.
 
 To bypass the confirmation and safety checks entirely, set
-`opener.enabled = false`. Targets are then passed straight to `vim.ui.open`.
-This is faster, but it opens every detected target without review, so only use
-it for buffers you trust:
+`confirm.enabled = false`. Targets are opened directly with the system command (async, via `vim.system`) and report command errors, but without
+confirmation or safety review:
 
 ```lua
 require("url-open").setup({
-    opener = { enabled = false },
+    confirm = { enabled = false },
+})
+```
+
+To use a custom system command, set `cmd` (command argv list). The target is
+appended as the last argument:
+
+```lua
+require("url-open").setup({
+    cmd = { "xdg-open" },
+    -- or: cmd = { "firefox", "--new-tab" },
 })
 ```
 
@@ -328,7 +339,7 @@ Files that may run code or contain active content show a warning. Press `y` to
 view the file in Neovim or `O` to open it with your default application, which
 may run code or perform actions from the file. Binary files shown in Neovim are
 read-only. Other binary files, such as PNG images, open with the default
-application after confirmation. `opener.split` chooses where files shown in
+application after confirmation. `confirm.split` chooses where files shown in
 Neovim open: `"left"`, `"right"`, `"above"`, or `"below"`. Missing paths are
 reported as errors.
 
@@ -559,7 +570,7 @@ Your `parse` or `resolve` must return a link:
 ```
 
 - `col_start` / `col_end`: 0-based byte columns (inclusive start, exclusive end).
-- `url`: passed to `vim.ui.open`. Must not be empty.
+- `url`: the target to open. Must not be empty.
 - `hl_group?`: highlight group; defaults to the built-in `UrlOpenLink` group (`UrlOpenLinkActive` when it is the active link).
 - `row?`: 0-based row override; defaults to the row being parsed.
 - `priority?`: lower wins overlaps; overrides the parser's default priority, then defaults to `999`.
@@ -821,7 +832,7 @@ require("url-open").setup({
 ```
 
 Inline link groups are defined with `default = true`, so your colorscheme
-wins. See [Highlights](#highlights) for the opener UI groups. To style them
+wins. See [Highlights](#highlights) for the confirmation window groups. To style them
 yourself:
 ```lua
 vim.api.nvim_set_hl(0, "UrlOpenLink", { fg = "#7aa2f7", underline = true })

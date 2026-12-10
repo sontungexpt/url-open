@@ -16,7 +16,7 @@
 ---@class url-open.Link
 ---@field col_start integer first byte of the link text (inclusive)
 ---@field col_end   integer byte after the link text (exclusive)
----@field url       string target passed to `vim.ui.open`; must not be empty
+---@field url       string target to open; must not be empty
 ---@field hl_group? string highlight group; defaults to the built-in link group
 ---@field row?      integer row the link sits on; defaults to the row being parsed
 ---@field priority? number lower wins overlaps; overrides the parser's default priority
@@ -51,17 +51,18 @@
 ---@field link   boolean draw every link in the visible rows
 ---@field active boolean draw the link the cursor would open
 
----@alias url-open.Config.Opener.SplitDirection "left"|"right"|"above"|"below"
----@class url-open.Config.Opener
----@field enabled? boolean Open directly with `vim.ui.open`, skipping confirmation and safety checks; defaults to true.
----@field split? url-open.Config.Opener.SplitDirection Where Neovim views open; defaults to right.
----@field confirm? boolean Retained for compatibility; confirmation is always required when the opener is enabled.
+---@alias url-open.Config.Confirm.SplitDirection "left"|"right"|"above"|"below"
+
+---@class url-open.Config.Confirm
+---@field enabled boolean Show confirmation/safety UI before opening.
+---@field split? url-open.Config.Confirm.SplitDirection Where Neovim views open; defaults to right.
 ---@field default_yes? boolean Preselect Yes when true, or No when false.
 
 ---@class url-open.Config
 ---@field exact_cursor_match boolean true: pick a link only when the cursor is on it; false: fall back to the nearest link to the right, then the last one on the row
 ---@field native_mapping boolean create a native `gx` keymap that opens the URL under the cursor
----@field opener url-open.Config.Opener safe opener configuration
+---@field cmd? string[] Custom system command; the target is appended as the last argument. When nil, uses the platform default.
+---@field confirm url-open.Config.Confirm Confirmation/safety UI options
 ---@field highlight url-open.Config.HighlightGroups highlight settings
 ---@field excluded  url-open.Config.Excluded buffers to skip
 ---@field parsers   table<string, url-open.ParserSpec|false> parsers by name; `false` disables one
@@ -69,7 +70,8 @@
 ---@class url-open.Options
 ---@field exact_cursor_match? boolean see `url-open.Config`
 ---@field native_mapping? boolean see `url-open.Config`
----@field opener? url-open.Config.Opener opener configuration overrides
+---@field cmd? string[] see `url-open.Config`
+---@field confirm? url-open.Config.Confirm|{ enabled?: boolean, split?: url-open.Config.Confirm.SplitDirection, default_yes?: boolean } confirm overrides
 ---@field highlight? { link?: boolean, active?: boolean } highlight overrides
 ---@field excluded?  url-open.Config.Excluded buffers to skip
 ---@field parsers?   table<string, url-open.ParserSpec|false> parser overrides; `false` disables one

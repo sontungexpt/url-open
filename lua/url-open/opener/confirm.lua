@@ -1,12 +1,12 @@
---- Safer wrapper for vim.ui.open.
+--- Confirming opener: validate, confirm, then open with the system opener or in Neovim.
 ---
 --- Parsers only recognise URLs and paths. Every input goes through M.plan,
 --- so the safety decision remains centralized in this module.
 --- Requires Neovim 0.11+.
 ---
 --- POLICY
----   * Every target requires confirmation. config.opener.confirm is retained
----     for compatibility but cannot disable this mandatory safety gate.
+---   * Every target requires confirmation when confirmation is enabled.
+---     (Set confirm.enabled = false to use the direct system opener.)
 ---   * Ordinary files, URLs, and directories use their default system handler.
 ---   * Files identified as executable or active content are kept in url-open
 ---     after confirmation. Binary and uninspectable file views are read-only.
@@ -42,10 +42,10 @@ local sysname = uv.os_uname().sysname:lower()
 local IS_WINDOWS = not not (sysname:find('windows') or sysname:find('mingw'))
 
 
----@alias url-open.opener.Status "ok"|"text"|"cancelled"|"error"
----@alias url-open.opener.DoneCallback fun(status: url-open.opener.Status, message: string)
+---@alias url-open.confirm.Status "ok"|"text"|"cancelled"|"error"
+---@alias url-open.confirm.DoneCallback fun(status: url-open.confirm.Status, message: string)
 
----@class url-open.opener.FileIdentity
+---@class url-open.confirm.FileIdentity
 ---@field dev? number
 ---@field ino? number
 ---@field size? number
@@ -55,7 +55,7 @@ local IS_WINDOWS = not not (sysname:find('windows') or sysname:find('mingw'))
 ---@field ctime_sec? number
 ---@field ctime_nsec? number
 
----@class url-open.opener.PlanPrompt
+---@class url-open.confirm.PlanPrompt
 ---@field text string
 ---@field host? string
 ---@field target? string
@@ -64,38 +64,38 @@ local IS_WINDOWS = not not (sysname:find('windows') or sysname:find('mingw'))
 ---@field unsafe_file? boolean
 ---@field default_yes boolean
 
----@class url-open.opener.PlanBase
+---@class url-open.confirm.PlanBase
 ---@field target? string
 ---@field size? number
 ---@field reason? string
 ---@field source_kind? "url"|"file"|"directory"
----@field identity? url-open.opener.FileIdentity
+---@field identity? url-open.confirm.FileIdentity
 ---@field fingerprint? string
 ---@field unsafe? boolean
 ---@field binary? boolean
----@field prompt? url-open.opener.PlanPrompt
----@field revalidate? fun(): url-open.opener.Plan
+---@field prompt? url-open.confirm.PlanPrompt
+---@field revalidate? fun(): url-open.confirm.Plan
 
----@class url-open.opener.CancelledPlan: url-open.opener.PlanBase
+---@class url-open.confirm.CancelledPlan: url-open.confirm.PlanBase
 ---@field action "cancelled"
 
----@class url-open.opener.TextPlan: url-open.opener.PlanBase
+---@class url-open.confirm.TextPlan: url-open.confirm.PlanBase
 ---@field action "text"
 ---@field text string
 
----@class url-open.opener.ViewPlan: url-open.opener.PlanBase
+---@class url-open.confirm.ViewPlan: url-open.confirm.PlanBase
 ---@field action "view"
 ---@field target string
 ---@field size? number
 
----@class url-open.opener.OSPlan: url-open.opener.PlanBase
+---@class url-open.confirm.OSPlan: url-open.confirm.PlanBase
 ---@field action "os"
 ---@field target string
 ---@field source_kind "url"|"file"|"directory"
----@field prompt url-open.opener.PlanPrompt
----@field fallback? fun(): url-open.opener.Plan
+---@field prompt url-open.confirm.PlanPrompt
+---@field fallback? fun(): url-open.confirm.Plan
 
----@alias url-open.opener.Plan url-open.opener.OSPlan|url-open.opener.ViewPlan|url-open.opener.TextPlan|url-open.opener.CancelledPlan
+---@alias url-open.confirm.Plan url-open.confirm.OSPlan|url-open.confirm.ViewPlan|url-open.confirm.TextPlan|url-open.confirm.CancelledPlan
 
 local M = {}
 
@@ -103,6 +103,11 @@ local Config = require("url-open.config")
 local config = Config.current
 
 require("url-open.highlights").ensure("opener")
+
+local function confirm_opts()
+	return config.confirm
+end
+
 
 
 -------------------------------------------------------------------------------
@@ -299,7 +304,7 @@ local function read_file(path, limit)
 end
 
 ---@param stat uv.fs_stat.result
----@return url-open.opener.FileIdentity
+---@return url-open.confirm.FileIdentity
 local function file_identity(stat)
 	local mtime, ctime = stat.mtime, stat.ctime
 	return {
@@ -314,8 +319,8 @@ local function file_identity(stat)
 	}
 end
 
----@param before url-open.opener.FileIdentity
----@param after url-open.opener.FileIdentity
+---@param before url-open.confirm.FileIdentity
+---@param after url-open.confirm.FileIdentity
 ---@return boolean
 local function file_identity_changed(before, after)
 	return before.dev ~= after.dev or before.ino ~= after.ino
@@ -714,7 +719,7 @@ end
 ---@param url string
 ---@param reason string
 ---@param unsafe? boolean
----@return url-open.opener.TextPlan
+---@return url-open.confirm.TextPlan
 local function url_text_plan(url, reason, unsafe)
 	return {
 		action = "text",
@@ -728,7 +733,7 @@ end
 
 ---@param url string
 ---@param scheme string
----@return url-open.opener.Plan
+---@return url-open.confirm.Plan
 local function plan_url(url, scheme)
 	if BLOCKED_SCHEMES[scheme] then
 		return url_text_plan(url, "This link can carry code or privileged actions.", true)
@@ -752,7 +757,7 @@ local function plan_url(url, scheme)
 		and "Open this link with its default application?"
 		or "This link may open an application on your computer."
 
-	---@type url-open.opener.OSPlan
+	---@type url-open.confirm.OSPlan
 	local plan = {
 		action = "os",
 		target = url,
@@ -762,7 +767,7 @@ local function plan_url(url, scheme)
 			text = question .. "\n\n" .. description,
 			host = host and printable(host) or nil,
 			target = printable(url),
-			default_yes = config.opener.default_yes,
+			default_yes = confirm_opts().default_yes,
 		},
 	}
 	plan.fallback = function()
@@ -827,7 +832,7 @@ end
 
 ---@param text string
 ---@param reason string
----@return url-open.opener.TextPlan
+---@return url-open.confirm.TextPlan
 local function text_plan(text, reason)
 	return { action = "text", text = text, reason = reason }
 end
@@ -837,7 +842,7 @@ end
 ---@param reason string
 ---@param unsafe? boolean
 ---@param binary? boolean
----@return url-open.opener.ViewPlan
+---@return url-open.confirm.ViewPlan
 local function view_plan(target, size, reason, unsafe, binary)
 	return {
 		action = "view",
@@ -849,11 +854,11 @@ local function view_plan(target, size, reason, unsafe, binary)
 	}
 end
 
----@param plan url-open.opener.Plan
+---@param plan url-open.confirm.Plan
 ---@param path string
----@param identity url-open.opener.FileIdentity
+---@param identity url-open.confirm.FileIdentity
 ---@param fingerprint? string
----@return url-open.opener.Plan
+---@return url-open.confirm.Plan
 local function as_file_plan(plan, path, identity, fingerprint)
 	plan.target = plan.target or path
 	plan.source_kind = "file"
@@ -865,12 +870,12 @@ end
 ---@param target string
 ---@param title string
 ---@param question string
----@param fallback fun(): url-open.opener.Plan
+---@param fallback fun(): url-open.confirm.Plan
 ---@param source_kind "file"|"directory"
----@param identity url-open.opener.FileIdentity
+---@param identity url-open.confirm.FileIdentity
 ---@param fingerprint? string
 ---@param binary? boolean
----@return url-open.opener.OSPlan
+---@return url-open.confirm.OSPlan
 local function os_plan(target, title, question, fallback, source_kind, identity, fingerprint, binary)
 	local shown = printable(target)
 	return {
@@ -885,7 +890,7 @@ local function os_plan(target, title, question, fallback, source_kind, identity,
 			title = title,
 			text = question .. "\n\nTarget: " .. shown,
 			target = shown,
-			default_yes = config.opener.default_yes,
+			default_yes = confirm_opts().default_yes,
 		},
 	}
 end
@@ -934,7 +939,7 @@ local function list_directory(dir)
 	return table.concat(lines, "\n")
 end
 
----@type fun(path: string): url-open.opener.Plan
+---@type fun(path: string): url-open.confirm.Plan
 local plan_path
 
 ---@type table<string, true>
@@ -944,7 +949,7 @@ local BUNDLE_DIRECTORY_EXTENSIONS = set([[
 
 ---@param dir string canonical directory path
 ---@param stat uv.fs_stat.result
----@return url-open.opener.OSPlan
+---@return url-open.confirm.OSPlan
 local function plan_directory(dir, stat)
 	local ext = extension(dir)
 	local is_bundle = (ext and BUNDLE_DIRECTORY_EXTENSIONS[ext])
@@ -964,7 +969,7 @@ end
 
 ---@param path string canonical path
 ---@param stat uv.fs_stat.result
----@return url-open.opener.Plan
+---@return url-open.confirm.Plan
 local function plan_file(path, stat)
 	local head, opened_stat = read_file(path, TEXT_INSPECTION_BYTES)
 	if not head or not opened_stat then
@@ -1048,7 +1053,7 @@ end
 --- Describe a failed path lookup without treating every error as "missing".
 ---@param target string
 ---@param err any
----@return url-open.opener.Plan
+---@return url-open.confirm.Plan
 local function access_error_plan(target, err)
 	local text = tostring(err or "")
 	if text:find("ENOENT", 1, true) or text:find("ENOTDIR", 1, true)
@@ -1103,7 +1108,7 @@ end
 
 --- Decide what to do with a URL or path without performing the action.
 ---@param input any
----@return url-open.opener.Plan
+---@return url-open.confirm.Plan
 function M.plan(input)
 	if type(input) ~= "string" then
 		return text_plan(inspect_input(input), "Please provide a URL or file path.")
@@ -1194,7 +1199,7 @@ local function show_scratch_buffer(spec)
 	vim.bo[buf].modifiable = false
 	vim.bo[buf].readonly = true
 
-	local ok, win = pcall(api.nvim_open_win, buf, true, { split = config.opener.split or "right" })
+	local ok, win = pcall(api.nvim_open_win, buf, true, { split = confirm_opts().split or "right" })
 	if not ok or win == 0 then
 		if api.nvim_buf_is_valid(buf) then
 			api.nvim_buf_delete(buf, { force = true })
@@ -1206,7 +1211,7 @@ end
 
 --- Open an unsafe regular file in a new split using its normal named buffer.
 --- Text remains editable; binary or uninspectable data is read-only.
----@param plan url-open.opener.ViewPlan
+---@param plan url-open.confirm.ViewPlan
 ---@return boolean ok
 ---@return string|nil err
 local function show_file_buffer(plan)
@@ -1259,7 +1264,7 @@ local function show_file_buffer(plan)
 		if expected_stat and file_identity_changed(file_identity(expected_stat), file_identity(loaded_stat)) then
 			error("file changed while url-open was loading it")
 		end
-		return api.nvim_open_win(buf, true, { split = config.opener.split or "right" })
+		return api.nvim_open_win(buf, true, { split = confirm_opts().split or "right" })
 	end)
 	vim.o.modelines, vim.o.exrc = old_modelines, old_exrc
 	if not ok or win == 0 then
@@ -1277,20 +1282,24 @@ end
 
 --- Execute an approved plan. An OS-handler failure returns a separately
 --- confirmable fallback plan instead of opening it silently.
----@param plan url-open.opener.Plan
----@return boolean ok
----@return string|nil err
----@return url-open.opener.Plan|nil result_plan
-local function execute(plan)
+---@param plan url-open.confirm.Plan
+---@param on_done fun(ok: boolean, err: string|nil, result_plan: url-open.confirm.Plan|nil)
+local function execute(plan, on_done)
 	if plan.action == "os" then
-		local process = vim.ui.open(plan.target)
-		if process then
-			return true, nil, plan
-		end
-		return false, "No application could open this target.", plan.fallback and plan.fallback() or nil
+		local cmd = opts and opts.cmd or config.cmd
+		require("url-open.confirm.system").open(plan.target, { cmd = cmd }, function(ok, result)
+			if ok then
+				on_done(true, nil, plan)
+			else
+				on_done(false, result, plan.fallback and plan.fallback() or nil)
+			end
+		end)
+		return
 	end
 	if plan.action == "view" then
-		return show_file_buffer(plan)
+		local ok, err = show_file_buffer(plan)
+		on_done(ok, err, ok and plan or nil)
+		return
 	end
 
 	local lines = vim.split(plan.text or "", "\n", { plain = true })
@@ -1298,14 +1307,14 @@ local function execute(plan)
 		lines[i] = visible(lines[i])
 	end
 	local shown, err = show_scratch_buffer({ lines = lines, banner = plan.reason, warning = plan.unsafe })
-	return shown, err, shown and plan or nil
+	on_done(shown, err, shown and plan or nil)
 end
 
 -------------------------------------------------------------------------------
 -- Confirmation UI
 -------------------------------------------------------------------------------
 
----@param prompt url-open.opener.PlanPrompt
+---@param prompt url-open.confirm.PlanPrompt
 ---@param on_choice fun(choice: boolean|string)
 ---@return nil
 local function confirm(prompt, on_choice)
@@ -1540,10 +1549,10 @@ end
 -- Confirmation and revalidation
 -------------------------------------------------------------------------------
 
----@param plan url-open.opener.Plan
+---@param plan url-open.confirm.Plan
 ---@param label string
 ---@param changed boolean
----@return url-open.opener.PlanPrompt
+---@return url-open.confirm.PlanPrompt
 local function prompt_for_plan(plan, label, changed)
 	local prefix = changed
 		and "This target changed since you last reviewed it. Please check the updated details.\n\n"
@@ -1577,7 +1586,7 @@ local function prompt_for_plan(plan, label, changed)
 						.. UNSAFE_APP_WARNING
 					or "\n\nOpen this file in Neovim?"),
 			target = target,
-			default_yes = config.opener.default_yes,
+			default_yes = confirm_opts().default_yes,
 		}
 	end
 
@@ -1590,12 +1599,12 @@ local function prompt_for_plan(plan, label, changed)
 			.. "\n\nTarget: " .. target
 			.. "\n\nShow this information with url-open?",
 		target = target,
-		default_yes = config.opener.default_yes,
+		default_yes = confirm_opts().default_yes,
 	}
 end
 
----@param plan url-open.opener.Plan
----@return url-open.opener.Plan fresh
+---@param plan url-open.confirm.Plan
+---@return url-open.confirm.Plan fresh
 local function revalidate_plan(plan)
 	if not plan.revalidate then
 		return plan
@@ -1607,8 +1616,8 @@ local function revalidate_plan(plan)
 	return fresh
 end
 
----@param before url-open.opener.Plan
----@param after url-open.opener.Plan
+---@param before url-open.confirm.Plan
+---@param after url-open.confirm.Plan
 ---@return boolean
 local function plan_changed(before, after)
 	if before.action ~= after.action or before.source_kind ~= after.source_kind
@@ -1628,8 +1637,8 @@ local function plan_changed(before, after)
 		and file_identity_changed(before.identity, after.identity)
 end
 
----@param plan url-open.opener.ViewPlan
----@return url-open.opener.OSPlan
+---@param plan url-open.confirm.ViewPlan
+---@return url-open.confirm.OSPlan
 local function unsafe_system_plan(plan)
 	local target = plan.target
 	local system_plan = os_plan(
@@ -1678,12 +1687,18 @@ end
 ---   "cancelled" declined
 ---   "error"     no safe display/open operation could be completed
 ---@param input any URL or path
----@param on_done? url-open.opener.DoneCallback
+---@param opts? url-open.Opener.SystemOpts
+---@param on_done? url-open.confirm.DoneCallback
 ---@return nil
-function M.open(input, on_done)
+function M.open(input, opts, on_done)
+	if type(opts) == "function" then
+		on_done = opts
+		opts = nil
+	end
+
 	local completed = false
 
-	---@param status url-open.opener.Status
+	---@param status url-open.confirm.Status
 	---@param message string
 	local function finish(status, message)
 		if completed then
@@ -1696,7 +1711,7 @@ function M.open(input, on_done)
 	end
 
 	-- Confirmations are asynchronous; protect callbacks that resume later.
-	---@param prompt url-open.opener.PlanPrompt
+	---@param prompt url-open.confirm.PlanPrompt
 	---@param callback fun(choice: boolean|string)
 	local function ask(prompt, callback)
 		local ok, err = pcall(confirm, prompt, function(choice)
@@ -1726,7 +1741,7 @@ function M.open(input, on_done)
 
 	local function continue_choice(choice_plan, choice, retries)
 		if choice == "os" then
-			---@cast choice_plan url-open.opener.ViewPlan
+			---@cast choice_plan url-open.confirm.ViewPlan
 			run_approved(unsafe_system_plan(choice_plan), retries)
 		elseif choice == true then
 			run_approved(choice_plan, retries)
@@ -1735,7 +1750,7 @@ function M.open(input, on_done)
 		end
 	end
 
-	---@param approved url-open.opener.Plan
+	---@param approved url-open.confirm.Plan
 	---@param retries integer
 	run_approved = function(approved, retries)
 		local current = revalidate_plan(approved)
@@ -1755,45 +1770,46 @@ function M.open(input, on_done)
 			return
 		end
 
-		local opened, open_err, result_plan = execute(current)
-		if not opened and current.action == "view" and current.revalidate then
-			-- Detect a change between the last validation and the final file read.
-			local fresh = revalidate_plan(current)
-			if fresh.action == "cancelled" then
-				finish("error", "This path no longer exists: " .. label)
-				return
-			end
-			if plan_changed(current, fresh) then
-				if retries >= MAX_REVALIDATION_RETRIES then
-					finish("error", "This target kept changing while it was being opened, so no further action was taken: " .. label)
+		execute(current, function(opened, open_err, result_plan)
+			if not opened and current.action == "view" and current.revalidate then
+				-- Detect a change between the last validation and the final file read.
+				local fresh = revalidate_plan(current)
+				if fresh.action == "cancelled" then
+					finish("error", "This path no longer exists: " .. label)
 					return
 				end
-				ask(prompt_for_plan(fresh, label, true), function(choice)
-					continue_choice(fresh, choice, retries + 1)
+				if plan_changed(current, fresh) then
+					if retries >= MAX_REVALIDATION_RETRIES then
+						finish("error", "This target kept changing while it was being opened, so no further action was taken: " .. label)
+						return
+					end
+					ask(prompt_for_plan(fresh, label, true), function(choice)
+						continue_choice(fresh, choice, retries + 1)
+					end)
+					return
+				end
+			end
+
+			if not opened and result_plan then
+				-- Falling back to Neovim is a separate action and needs approval.
+				ask(prompt_for_plan(result_plan, label, false), function(choice)
+					continue_choice(result_plan, choice, retries)
 				end)
 				return
 			end
-		end
+			if not opened then
+				finish("error", "Could not open " .. label .. (open_err and (": " .. printable(open_err)) or "."))
+				return
+			end
 
-		if not opened and result_plan then
-			-- Falling back to Neovim is a separate action and needs approval.
-			ask(prompt_for_plan(result_plan, label, false), function(choice)
-				continue_choice(result_plan, choice, retries)
-			end)
-			return
-		end
-		if not opened then
-			finish("error", "Could not open " .. label .. (open_err and (": " .. printable(open_err)) or "."))
-			return
-		end
-
-		local actual = result_plan or current
-		if actual.action == "os" then
-			finish("ok", "Opened with the default application: " .. label)
-		else
-			local suffix = actual.reason and (" (" .. actual.reason .. ")") or ""
-			finish("text", "Shown by url-open: " .. label .. suffix)
-		end
+			local actual = result_plan or current
+			if actual.action == "os" then
+				finish("ok", "Opened with the default application: " .. label)
+			else
+				local suffix = actual.reason and (" (" .. actual.reason .. ")") or ""
+				finish("text", "Shown by url-open: " .. label .. suffix)
+			end
+		end)
 	end
 
 	ask(prompt_for_plan(plan, label, false), function(choice)

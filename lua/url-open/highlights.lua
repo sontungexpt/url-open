@@ -35,7 +35,9 @@ local PALETTE = {
     },
 }
 
-local load_palette = function (palette)
+--- Loads the palette for a given section.
+--- @param palette table<string, vim.api.keyset.highlight>
+local function load_palette(palette)
     for name, colors in pairs(palette) do
         colors.default = true
         api.nvim_set_hl(0, name, colors)

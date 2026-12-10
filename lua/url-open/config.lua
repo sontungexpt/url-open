@@ -22,10 +22,11 @@ local config = {
 
     native_mapping = true,
 
-    opener = {
+    cmd = nil,
+
+    confirm = {
         enabled = true,
         split = "right",
-        confirm = true,
         default_yes = false,
     },
 
@@ -247,6 +248,15 @@ M.current = setmetatable({}, {
 M.override = function(override)
     if override == nil then
         return M.current
+    end
+
+    if type(override.opener) == "table"  then
+        vim.notify(
+            "url-open: `opener` was renamed to `confirm`; please update your config",
+            vim.log.levels.WARN,
+            { title = "url-open" }
+        )
+        config.confirm = vim.tbl_deep_extend("force", config.confirm, override.opener)
     end
 
     for key, value in pairs(override) do
