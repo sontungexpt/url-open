@@ -46,7 +46,7 @@ local ui = require("url-open.opener.confirm.ui")
 
 local M = {}
 
-
+---@type url-open.Config
 local config = require("url-open.config").current
 
 require("url-open.highlights").ensure("confirm")
@@ -253,7 +253,7 @@ end
 
 ---@param stat uv.fs_stat.result
 ---@return url-open.confirm.FileSnapshot
-local function file_identity(stat)
+local function file_snapshot(stat)
 	local mtime, ctime = stat.mtime, stat.ctime
 	return {
 		dev = stat.dev,
@@ -270,7 +270,7 @@ end
 ---@param before url-open.confirm.FileSnapshot
 ---@param after url-open.confirm.FileSnapshot
 ---@return boolean
-local function file_identity_changed(before, after)
+local function file_snapshot_changed(before, after)
 	return before.dev ~= after.dev or before.ino ~= after.ino
 		or before.size ~= after.size or before.mode ~= after.mode
 		or before.mtime_sec ~= after.mtime_sec or before.mtime_nsec ~= after.mtime_nsec
@@ -722,7 +722,7 @@ local function plan_url(url, scheme)
 			text = question .. "\n\n" .. description,
 			host = host and printable(host) or nil,
 			target = printable(url),
-			default_yes = config.confirm.default_yes,
+			default_yes = config.confirm.default_yes == true,
 		},
 	}
 	plan.fallback = function()
@@ -740,24 +740,17 @@ local function file_url_to_path(url)
 		return nil, "This file link contains spaces or invalid characters."
 	end
 
-	local rest = url:sub(6)
-	local host, path
-	if rest:sub(1, 2) == "//" then
-		host, path = rest:match("^//([^/]*)(.*)$")
-		if host == nil then
-			return nil, "This file link is malformed."
-		end
-		if IS_WINDOWS and host:match("^%a:$") then
-			host, path = "", "/" .. host .. path
-		end
-	else
-		host, path = "", rest
+	local ok, uri = pcall(vim.uri.parse, url)
+	if not ok or type(uri) ~= "table" or uri.scheme ~= "file" then
+		return nil, "This file link is malformed."
 	end
+
+	local host = uri.host or ""
 	if host ~= "" and host:lower() ~= "localhost" then
 		return nil, "Links to files on other computers are not supported."
 	end
 
-	path = path:gsub("[?#].*$", "")
+	local path = uri.path or ""
 	if path == "" or path:sub(1, 1) ~= "/" then
 		return nil, "This file link does not point to an absolute path."
 	end
@@ -771,7 +764,7 @@ local function file_url_to_path(url)
 		percent = path:find("%", percent + 3, true)
 	end
 
-	local filename = uri_to_fname("file://" .. path)
+	local filename = uri_to_fname(url)
 	if filename:find("%c") then
 		return nil, "This file link points to a path with unsupported characters."
 	end
@@ -818,7 +811,20 @@ local function as_file_plan(plan, path, identity, fingerprint)
 	return plan
 end
 
----@param opts { target: string, title: string, question: string, fallback: fun(): url-open.confirm.Plan, source_kind: "file"|"directory", identity?: url-open.confirm.FileSnapshot, fingerprint?: string, binary?: boolean, unsafe?: boolean, revalidate?: fun(): url-open.confirm.Plan, default_yes?: boolean }
+---@class (local) url-open.confirm.os_plan.Opts
+---@field target string
+---@field title string
+---@field question string
+---@field fallback fun(): url-open.confirm.Plan
+---@field source_kind "file"|"directory"
+---@field identity? url-open.confirm.FileSnapshot
+---@field fingerprint? string
+---@field binary? boolean
+---@field unsafe? boolean
+---@field revalidate? fun(): url-open.confirm.Plan
+---@field default_yes? boolean
+
+---@param opts url-open.confirm.os_plan.Opts
 ---@return url-open.confirm.SystemPlan
 local function os_plan(opts)
 	local shown = printable(opts.target)
@@ -841,7 +847,7 @@ local function os_plan(opts)
 			title = opts.title,
 			text = opts.question .. "\n\nTarget: " .. shown,
 			target = shown,
-			default_yes = default_yes,
+			default_yes = default_yes == true,
 			warning = opts.unsafe,
 		},
 	}
@@ -872,7 +878,7 @@ local function plan_directory(dir, stat)
 			return blocked_plan(target, "Could not open this folder in the file manager.")
 		end,
 		source_kind = "directory",
-		identity = file_identity(stat),
+		identity = file_snapshot(stat),
 	})
 end
 
@@ -891,7 +897,7 @@ local function plan_file(path, stat)
 				binary = true,
 			}),
 			path,
-			file_identity(stat)
+			file_snapshot(stat)
 		)
 	end
 
@@ -911,13 +917,13 @@ local function plan_file(path, stat)
 				binary = binary,
 			}),
 			path,
-			file_identity(opened_stat),
+			file_snapshot(opened_stat),
 			fingerprint
 		)
 	end
 
 	stat = opened_stat
-	local identity = file_identity(stat)
+	local identity = file_snapshot(stat)
 	local reason = unsafe_reason(path, stat, head)
 	if reason then
 		local plan = view_plan({
@@ -1093,7 +1099,7 @@ local function open_file_buffer(plan)
 	local expected_stat = stat
 	local binary = plan.binary == true
 	if data and stat then
-		if (plan.identity and file_identity_changed(plan.identity, file_identity(stat)))
+		if (plan.identity and file_snapshot_changed(plan.identity, file_snapshot(stat)))
 			or (plan.fingerprint and vim.fn.sha256(data) ~= plan.fingerprint)
 		then
 			return false, "This file changed after you confirmed. For safety, it was not opened."
@@ -1105,7 +1111,7 @@ local function open_file_buffer(plan)
 		if not expected_stat or expected_stat.type ~= "file" then
 			return false, "This item is no longer a regular file, so it was not opened."
 		end
-		if plan.identity and file_identity_changed(plan.identity, file_identity(expected_stat)) then
+		if plan.identity and file_snapshot_changed(plan.identity, file_snapshot(expected_stat)) then
 			return false, "This file changed after you confirmed and could not be verified again. It was not opened."
 		end
 		binary = true
@@ -1135,7 +1141,7 @@ local function open_file_buffer(plan)
 		if not loaded_stat or loaded_stat.type ~= "file" then
 			error("file disappeared while url-open was loading it")
 		end
-		if expected_stat and file_identity_changed(file_identity(expected_stat), file_identity(loaded_stat)) then
+		if expected_stat and file_snapshot_changed(file_snapshot(expected_stat), file_snapshot(loaded_stat)) then
 			error("file changed while url-open was loading it")
 		end
 		return api.nvim_open_win(buf, true, { split = config.confirm.split or "right" })
@@ -1218,7 +1224,7 @@ local function prompt_for_plan(plan, label, changed)
 				.. "\n\nTarget: " .. target
 				.. "\n\nOpen this file in Neovim?",
 			target = target,
-			default_yes = config.confirm.default_yes,
+			default_yes = config.confirm.default_yes == true,
 		}
 	end
 
@@ -1231,7 +1237,7 @@ local function prompt_for_plan(plan, label, changed)
 			.. "\n\nTarget: " .. target
 			.. "\n\nShow this information with url-open?",
 		target = target,
-		default_yes = config.confirm.default_yes,
+		default_yes = config.confirm.default_yes == true,
 	}
 end
 
@@ -1266,7 +1272,7 @@ local function plan_changed(before, after)
 		return true
 	end
 	return before.identity ~= nil and after.identity ~= nil
-		and file_identity_changed(before.identity, after.identity)
+		and file_snapshot_changed(before.identity, after.identity)
 end
 
 ---@param plan url-open.confirm.BufferPlan
@@ -1295,7 +1301,7 @@ local function unsafe_system_plan(plan)
 			if fresh.action == "view" and fresh.source_kind == "file"
 				and fresh.target == target and fresh.fingerprint == plan.fingerprint
 				and fresh.identity and plan.identity
-				and not file_identity_changed(plan.identity, fresh.identity)
+				and not file_snapshot_changed(plan.identity, fresh.identity)
 			then
 				return unsafe_system_plan(fresh)
 			end

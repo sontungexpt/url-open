@@ -264,13 +264,14 @@ end
 --- @param pattern string a leading capture, when present, is the scheme
 --- @param accept? fun(url: string, before: integer|nil, scheme: string|nil): boolean
 --- @param prefix? string text added in front of the target (range is unchanged)
---- @param links url-open.Link[]
+--- @param links? url-open.Link[]
+--- @return url-open.Link[]|nil
 local function scan(line, pattern, accept, prefix, links)
 	local init = 1
 
 	while true do
 		local s, e, scheme = str_find(line, pattern, init)
-		if not s then return end
+		if not s then return links end
 
 		local before = s > 1 and str_byte(line, s - 1) or nil
 		local value = str_sub(line, s, e)
@@ -285,6 +286,7 @@ local function scan(line, pattern, accept, prefix, links)
 		local url = trim_trailing_punctuation(value)
 
 		if not accept or accept(url, before, scheme and str_lower(scheme)) then
+			links = links or {}
 			links[#links + 1] = {
 				col_start = s - 1,
 				col_end = s - 1 + #url,
@@ -309,7 +311,7 @@ return {
 
 		if not (colon or at or slashes or www) then return nil end
 
-		local links = {}
+		local links
 
 		-- Angle links come first: on an identical range the earlier candidate
 		-- wins, and brackets keep punctuation that trimming would drop.
@@ -318,23 +320,24 @@ return {
 				local url = angle_target(inner)
 				-- `pos` (one-based '<') equals the zero-based column of the first URL byte.
 				if url then
+					links = links or {}
 					links[#links + 1] = { col_start = pos, col_end = pos + #inner, url = url }
 				end
 			end
 		end
 
 		if colon and str_find(line, COLON_GATE) then
-			scan(line, COLON, accept_colon, nil, links)
+			links = scan(line, COLON, accept_colon, nil, links) or links
 		end
 
 		if at then
-			if colon and str_find(line, SCP_TAIL) then scan(line, SCP, accept_scp, nil, links) end
-			if str_find(line, EMAIL_TAIL) then scan(line, EMAIL, nil, "mailto:", links) end
+			if colon and str_find(line, SCP_TAIL) then links = scan(line, SCP, accept_scp, nil, links) or links end
+			if str_find(line, EMAIL_TAIL) then links = scan(line, EMAIL, nil, "mailto:", links) or links end
 		end
 
-		if www then scan(line, WWW, accept_www, "https://", links) end
-		if slashes and str_find(line, PROTO_GATE) then scan(line, PROTO, accept_proto, nil, links) end
+		if www then links = scan(line, WWW, accept_www, "https://", links) or links end
+		if slashes and str_find(line, PROTO_GATE) then links = scan(line, PROTO, accept_proto, nil, links) or links end
 
-		return links[1] and links or nil
+		return links
 	end,
 }
