@@ -33,23 +33,21 @@
 
 
 local vim = vim
-local uv = vim.uv
-local api = vim.api
-local fs = vim.fs
-local bit = require("bit")
-local band, bor = bit.band, bit.bor
+local uv, api, fs = vim.uv, vim.api, vim.fs
 local uri_to_fname = vim.uri.to_fname or vim.uri_to_fname
 
+local bit = require("bit")
+local band, bor = bit.band, bit.bor
+
 local sysname = uv.os_uname().sysname:lower()
-local IS_WINDOWS = not not (sysname:find('windows') or sysname:find('mingw'))
-local ui = require("url-open.opener.confirm.ui")
+local is_windows = not not (sysname:find('windows') or sysname:find('mingw'))
+
+local UI = require("url-open.opener.confirm.ui")
 
 local M = {}
 
 ---@type url-open.Config
 local config = require("url-open.config").current
-
-require("url-open.highlights").ensure("confirm")
 
 -------------------------------------------------------------------------------
 -- Policy data and small helpers
@@ -122,7 +120,7 @@ local TEXT_INSPECTION_BYTES = 1024 * 1024
 local MAX_REVALIDATION_RETRIES = 3
 
 ---@type table<string, true>
-local WINDOWS_PATHEXT = IS_WINDOWS
+local WINDOWS_PATHEXT = is_windows
 	and set((uv.os_getenv("PATHEXT") or ""):gsub("[.;]", " "):lower())
 	or {}
 
@@ -191,7 +189,7 @@ end
 ---@return string|nil
 local function extension(path)
 	local name = fs.basename(path) or path
-	if IS_WINDOWS then
+	if is_windows then
 		name = name:gsub("[%s.]+$", "")
 	end
 	local ext = name:match("^.+%.([^.]+)$")
@@ -202,7 +200,7 @@ end
 ---@return integer|nil fd
 ---@return string|nil err
 local function open_readonly(path)
-	if IS_WINDOWS then
+	if is_windows then
 		return uv.fs_open(path, "r", 0)
 	end
 
@@ -452,7 +450,7 @@ local function unsafe_reason(path, stat, head)
 	if preamble:find("<", 1, true) and has_active_markup(head) then
 		return "This file appears to contain active web or XML content."
 	end
-	if not IS_WINDOWS and type(stat.mode) == "number"
+	if not is_windows and type(stat.mode) == "number"
 		and band(stat.mode, EXECUTE_PERMISSION_BITS) ~= 0
 	then
 		-- Executable bit alone is noisy for plain source files (e.g. .rs with +x).
@@ -768,7 +766,7 @@ local function file_url_to_path(url)
 	if filename:find("%c") then
 		return nil, "This file link points to a path with unsupported characters."
 	end
-	if IS_WINDOWS and filename:match("^[\\/][\\/]" ) then
+	if is_windows and filename:match("^[\\/][\\/]" ) then
 		return nil, "For safety, network and device paths are not opened."
 	end
 	return filename
@@ -868,7 +866,7 @@ local BUNDLE_DIRECTORY_EXTENSIONS = set([[
 local function plan_directory(dir, stat)
 	local ext = extension(dir)
 	local is_bundle = (ext and BUNDLE_DIRECTORY_EXTENSIONS[ext])
-		or (IS_WINDOWS and dir:find("%.[%w%-]+%b{}$") ~= nil)
+		or (is_windows and dir:find("%.[%w%-]+%b{}$") ~= nil)
 	local target = is_bundle and fs.dirname(dir) or dir
 	return os_plan({
 		target = target,
@@ -989,7 +987,7 @@ local function access_error_plan(target, err)
 end
 
 plan_path = function(path)
-	if IS_WINDOWS and is_windows_special_path(path) then
+	if is_windows and is_windows_special_path(path) then
 		return blocked_plan(path, "For safety, network and device paths are not opened.")
 	end
 
@@ -1042,7 +1040,7 @@ function M.plan(input)
 	if input:find("%c") then
 		return blocked_plan(input, "This URL or file path contains unsupported control characters.")
 	end
-	if IS_WINDOWS and is_windows_special_path(input) then
+	if is_windows and is_windows_special_path(input) then
 		return blocked_plan(input, "For safety, network and device paths are not opened.")
 	end
 
@@ -1056,7 +1054,7 @@ function M.plan(input)
 
 	local scheme = input:match("^(%a[%w+%.%-]*):")
 	-- POSIX permits ':' in filenames. Preserve an existing colon:name path.
-	if scheme and not IS_WINDOWS then
+	if scheme and not is_windows then
 		local candidate = scheme:lower()
 		local known = candidate == "file" or LINK_SCHEMES[candidate] or BLOCKED_SCHEMES[candidate]
 		if not known and uv.fs_stat(input) then
@@ -1064,7 +1062,7 @@ function M.plan(input)
 		end
 	end
 	-- C:\path and C:/path are Windows paths, not URL schemes.
-	if IS_WINDOWS and scheme and #scheme == 1 then
+	if is_windows and scheme and #scheme == 1 then
 		scheme = nil
 	end
 	if not scheme then
@@ -1346,7 +1344,7 @@ function M.open(input, opts, on_done)
 	---@param prompt url-open.confirm.Prompt
 	---@param on_choice fun(choice: boolean|string)
 	local function ask(prompt, on_choice)
-		local ok, err = pcall(ui.confirm, prompt, function(choice)
+		local ok, err = pcall(UI.confirm, prompt, function(choice)
 			local continued, continue_err = pcall(on_choice, choice)
 			if not continued then
 				finish("error", "url-open could not complete this request: " .. printable(continue_err))
