@@ -80,16 +80,18 @@ function M.open(path, opts, on_done)
     local cmd = opts.cmd
 
     if cmd then
-        if not opts.raw_cmd then cmd = vim.list_extend(vim.list_slice(cmd), { path }) end
+        if not opts.raw_cmd then
+            cmd = vim.list_slice(cmd)
+            table.insert(cmd, path)
+        end
     else
         local open_cmd, err = vim.ui._get_open_cmd()
-
         if not open_cmd then
             on_done(false, err or "no system opener found")
             return
         end
-
-        cmd = vim.list_extend(vim.list_slice(open_cmd), { path })
+        cmd = vim.list_slice(open_cmd)
+        table.insert(cmd, path)
     end
 
     vim.system(cmd, { text = true, detach = true }, function(obj)
