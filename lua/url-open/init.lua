@@ -18,7 +18,7 @@ end
 --- Open the URL chosen by the cursor position.
 function M.open_url_under_cursor()
     local Scanner = require("url-open.scanner")
-    local Logger = require("url-open.logger")
+    local Notifier = require("url-open.notifier")
 
     local win = api.nvim_get_current_win()
     local bufnr = api.nvim_win_get_buf(win)
@@ -31,7 +31,7 @@ function M.open_url_under_cursor()
     end
 
     if not url then
-        Logger.warn("No Link found")
+        Notifier.warn("No Link found")
         return
     end
 
@@ -44,11 +44,19 @@ function M.open_url_under_cursor()
     local confirm = config.confirm
     if not confirm or confirm.enabled == false then
         require("url-open.opener.system").open(url, opts, function(ok, result)
-            if not ok then Logger.error(result) end
+            if ok then
+                Notifier.info("Opened: " .. url)
+            else
+                Notifier.error(result)
+            end
         end)
     else
         require("url-open.opener.confirm").open(url, opts, function(status, message)
-            if status == "error" then Logger.error(message) end
+            if status == "ok" then
+                Notifier.info(message)
+            elseif status == "error" then
+                Notifier.error(message)
+            end
         end)
     end
 end
