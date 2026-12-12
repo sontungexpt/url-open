@@ -10,8 +10,8 @@ Easy to use, easy to configure, easy to extend.
 
 ## Preview
 
-| Detect & highlight | Open under cursor |
-| --- | --- |
+| Detect & highlight                      | Open under cursor                       |
+| --------------------------------------- | --------------------------------------- |
 | ![preview1](./docs/readme/preview1.png) | ![preview2](./docs/readme/preview2.png) |
 
 https://github.com/user-attachments/assets/35026989-32fa-412c-a057-c421171cb370
@@ -240,14 +240,14 @@ require("url-open").setup({
 
 ### Any file
 
-| Text | Opens |
-| --- | --- |
-| `https://example.com/docs` | `https://example.com/docs` |
-| `<https://example.com>` | `https://example.com` |
-| `[docs](https://example.com)` | `https://example.com` |
-| `ftp://host/file`, `ssh://host` | the URL as written |
-| `file:///tmp/a` | the local path `/tmp/a` |
-| `www.example.com` | `https://www.example.com` |
+| Text                            | Opens                      |
+| ------------------------------- | -------------------------- |
+| `https://example.com/docs`      | `https://example.com/docs` |
+| `<https://example.com>`         | `https://example.com`      |
+| `[docs](https://example.com)`   | `https://example.com`      |
+| `ftp://host/file`, `ssh://host` | the URL as written         |
+| `file:///tmp/a`                 | the local path `/tmp/a`    |
+| `www.example.com`               | `https://www.example.com`  |
 
 Explicit URL schemes and `www.` links are detected. Bare host names such as
 `example.com` are not treated as URLs.
@@ -261,17 +261,17 @@ plugin also finds paths in HTML/XML resource attributes (`src`, `href`,
 `poster`, `data`, `action`, `formaction`, `cite`, `background`, `longdesc`,
 `manifest`, `xlink:href`) and in quoted strings that contain spaces.
 
-| Text | Opens |
-| --- | --- |
-| `~/path/to/file`, `~\\path\\to\\file` | the path with `~` expanded to the home directory |
-| `~root/notes.txt` | the named user's home directory |
-| `/tmp/file`, `./file`, `../file` | the matching file or folder |
-| `dir/sub/file.txt`, `src/init.lua` | the relative path, resolved against the buffer's directory |
-| `C:\\Users\\me\\file`, `C:/Users/me/file` | the Windows path (Windows only) |
-| `\\\\server\\share\\file` | the UNC path (Windows only) |
-| `$HOME/file`, `${HOME}/file`, `%USERPROFILE%\\file` | the path with the environment variable expanded |
-| `<a href="docs/file.md">link</a>` | `docs/file.md` extracted from the HTML attribute |
-| `"~/My Documents/report.pdf"` | the quoted path with spaces resolved |
+| Text                                                | Opens                                                      |
+| --------------------------------------------------- | ---------------------------------------------------------- |
+| `~/path/to/file`, `~\\path\\to\\file`               | the path with `~` expanded to the home directory           |
+| `~root/notes.txt`                                   | the named user's home directory                            |
+| `/tmp/file`, `./file`, `../file`                    | the matching file or folder                                |
+| `dir/sub/file.txt`, `src/init.lua`                  | the relative path, resolved against the buffer's directory |
+| `C:\\Users\\me\\file`, `C:/Users/me/file`           | the Windows path (Windows only)                            |
+| `\\\\server\\share\\file`                           | the UNC path (Windows only)                                |
+| `$HOME/file`, `${HOME}/file`, `%USERPROFILE%\\file` | the path with the environment variable expanded            |
+| `<a href="docs/file.md">link</a>`                   | `docs/file.md` extracted from the HTML attribute           |
+| `"~/My Documents/report.pdf"`                       | the quoted path with spaces resolved                       |
 
 Quoted paths may contain spaces: `"~/My Documents/report.pdf"` and
 `` `~/My Documents/report.pdf` `` both work.
@@ -289,24 +289,24 @@ separator to make it explicit.
 
 ### Built-in parsers
 
-| Parser | Where it works | Opens |
-| --- | --- | --- |
-| `urls` | any file | explicit schemes, autolinks, Markdown links |
-| `path` | any file | local filesystem paths (home, absolute, Windows, UNC, env-var, relative) |
-| `github` | Neovim / Zsh config folders, `.zshrc` | `https://github.com/owner/repo` |
-| `npm` | `package.json` | npm package pages |
-| `brew` | `Brewfile` | Homebrew formula pages |
-| `cargo` | `Cargo.toml` | crates.io crate pages |
-| `rubygems` | `Gemfile`, `gems.rb` | RubyGems gem pages |
-| `docker` | `Dockerfile`, `Containerfile` | Docker Hub images |
-| `pypi` | `requirements*.txt`, `pyproject.toml`, `Pipfile` | PyPI projects |
-| `go` | `go.mod` | pkg.go.dev modules |
-| `composer` | `composer.json` | Packagist packages |
-| `nuget` | `*.csproj`, `*.fsproj`, `*.vbproj`, `packages.config` | NuGet packages |
-| `maven` | `pom.xml` | Maven Central artifacts |
-| `gradle` | `*.gradle`, `*.gradle.kts` | Maven Central / Google Maven / JitPack artifacts |
-| `gradle_catalog` | `libs.versions.toml`, `lib.versions.toml`, `libs.version.toml`, `lib.version.toml` | Maven Central / Google Maven / JitPack artifacts and Gradle plugin markers |
-| `nix` | `*.nix`, `flake.lock` | GitHub/GitLab/SourceHut flake refs, `nixpkgs#package`, and `flake.lock` GitHub nodes |
+| Parser           | Where it works                                                                     | Opens                                                                                |
+| ---------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `urls`           | any file                                                                           | explicit schemes, autolinks, Markdown links                                          |
+| `path`           | any file                                                                           | local filesystem paths (home, absolute, Windows, UNC, env-var, relative)             |
+| `github`         | Neovim / Zsh config folders, `.zshrc`                                              | `https://github.com/owner/repo`                                                      |
+| `npm`            | `package.json`                                                                     | npm package pages                                                                    |
+| `brew`           | `Brewfile`                                                                         | Homebrew formula pages                                                               |
+| `cargo`          | `Cargo.toml`                                                                       | crates.io crate pages                                                                |
+| `rubygems`       | `Gemfile`, `gems.rb`                                                               | RubyGems gem pages                                                                   |
+| `docker`         | `Dockerfile`, `Containerfile`                                                      | Docker Hub images                                                                    |
+| `pypi`           | `requirements*.txt`, `pyproject.toml`, `Pipfile`                                   | PyPI projects                                                                        |
+| `go`             | `go.mod`                                                                           | pkg.go.dev modules                                                                   |
+| `composer`       | `composer.json`                                                                    | Packagist packages                                                                   |
+| `nuget`          | `*.csproj`, `*.fsproj`, `*.vbproj`, `packages.config`                              | NuGet packages                                                                       |
+| `maven`          | `pom.xml`                                                                          | Maven Central artifacts                                                              |
+| `gradle`         | `*.gradle`, `*.gradle.kts`                                                         | Maven Central / Google Maven / JitPack artifacts                                     |
+| `gradle_catalog` | `libs.versions.toml`, `lib.versions.toml`, `libs.version.toml`, `lib.version.toml` | Maven Central / Google Maven / JitPack artifacts and Gradle plugin markers           |
+| `nix`            | `*.nix`, `flake.lock`                                                              | GitHub/GitLab/SourceHut flake refs, `nixpkgs#package`, and `flake.lock` GitHub nodes |
 
 > The `github` parser only runs inside the Neovim config folder
 > (`XDG_CONFIG_HOME/nvim`, or `%LOCALAPPDATA%\nvim` on Windows), the Zsh config
@@ -337,6 +337,7 @@ When disabled, targets are opened directly with the system command (async, via
 safety review.
 
 To use a custom opener command, set `cmd`. It can be:
+
 - an argv list (table) — the target is appended automatically
 - a function `(target) -> argv, raw_cmd?` — returns argv; if `raw_cmd == true` it is used as-is, otherwise target is appended
 
@@ -353,6 +354,7 @@ require("url-open").setup({
 ```
 
 For risky files (executable/active content), `url-open` shows a warning:
+
 - `y` — open in Neovim (safer; binary files are read-only)
 - `O` — open with the default application (may run code/actions)
 
@@ -400,9 +402,9 @@ The active highlight always shows the link that will open.
 
 Two highlight groups are used for detected links:
 
-| Group | Meaning | Default style |
-| --- | --- | --- |
-| `UrlOpenLink` | every detected link | underline, colorscheme foreground |
+| Group               | Meaning                        | Default style                                                  |
+| ------------------- | ------------------------------ | -------------------------------------------------------------- |
+| `UrlOpenLink`       | every detected link            | underline, colorscheme foreground                              |
 | `UrlOpenLinkActive` | the link the cursor would open | soft blue-gray (`#9DB6C8`, cterm 110) with `#7893A8` underline |
 
 They are defined lazily with `default = true`, so your colorscheme wins. To
@@ -423,15 +425,15 @@ opening still work.
 
 The confirmation window uses these groups:
 
-| Group | Purpose | Default style |
-| --- | --- | --- |
-| `UrlOpenConfirmBorder` | normal window border | links to `FloatBorder` |
-| `UrlOpenConfirmBorderWarning` | warning window border | `#B58E5D` |
-| `UrlOpenConfirmTitle` | normal window title | links to `FloatTitle` |
-| `UrlOpenConfirmTitleWarning` | warning window title | `#D8AD70` on `#24231F`, bold |
-| `UrlOpenConfirmFooter` | action keys and labels | links to `FloatFooter` |
-| `UrlOpenConfirmLink` | `Host:` and `Target:` values | `#91B5BF` |
-| `UrlOpenConfirmWarning` | warning text | `#D8AD70`, bold |
+| Group                         | Purpose                      | Default style                |
+| ----------------------------- | ---------------------------- | ---------------------------- |
+| `UrlOpenConfirmBorder`        | normal window border         | links to `FloatBorder`       |
+| `UrlOpenConfirmBorderWarning` | warning window border        | `#B58E5D`                    |
+| `UrlOpenConfirmTitle`         | normal window title          | links to `FloatTitle`        |
+| `UrlOpenConfirmTitleWarning`  | warning window title         | `#D8AD70` on `#24231F`, bold |
+| `UrlOpenConfirmFooter`        | action keys and labels       | links to `FloatFooter`       |
+| `UrlOpenConfirmLink`          | `Host:` and `Target:` values | `#91B5BF`                    |
+| `UrlOpenConfirmWarning`       | warning text                 | `#D8AD70`, bold              |
 
 These groups are defined with `default = true` too. Override any of them
 directly:
@@ -518,10 +520,10 @@ You can define it inline, or keep it in its own file and point `path` at it (the
 
 ### Choosing `pattern` vs `parse`
 
-| Approach | Best for | How it works |
-| --- | --- | --- |
-| **`pattern`** (+ optional `resolve`) | Simple one-link-per-match formats (ticket IDs, issue refs, package names, or text that is already a URL) | `url-open` finds every Lua pattern match in the line. With `resolve`, your function turns each match into a `Link`; without it, the whole match is used as-is as both the URL and the highlighted range |
-| **`parse`** | One line → several links, custom ranges, or context-aware logic (e.g. only inside a `dependencies` section) | You get the whole line and return every `Link` yourself |
+| Approach                             | Best for                                                                                                    | How it works                                                                                                                                                                                            |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`pattern`** (+ optional `resolve`) | Simple one-link-per-match formats (ticket IDs, issue refs, package names, or text that is already a URL)    | `url-open` finds every Lua pattern match in the line. With `resolve`, your function turns each match into a `Link`; without it, the whole match is used as-is as both the URL and the highlighted range |
+| **`parse`**                          | One line → several links, custom ranges, or context-aware logic (e.g. only inside a `dependencies` section) | You get the whole line and return every `Link` yourself                                                                                                                                                 |
 
 If both are set, both run and their results are combined.
 
@@ -548,17 +550,17 @@ Control fields (`name`, `enabled`, `priority`, `config`, `path`) belong in the
 `parsers` entry. Implementation fields (`pattern`, `resolve`, `parse`,
 `verify_on_conflict`) can be inline there or exported by a lazy parser module.
 
-| Field | Type | Purpose |
-| --- | --- | --- |
-| `name?` | `string` | Parser name. Defaults to the parser's key in `parsers`. |
-| `enabled?` | `boolean` \| `string` \| `string[]` \| `fun(bufnr: integer, bufname: string): boolean\|nil` | Runs only when `true`, when a Lua pattern matches the buffer name, or when the function returns `true`. Absent means off. |
-| `priority?` | `number` \| `fun(bufnr: integer): number\|nil` | Default priority for this parser's links; lower wins overlaps before span length is considered. Defaults to `999`. |
-| `config?` | `table<string, any>` | Free-form options passed to your parser (unused by `url-open` itself). |
-| `path?` | `string` | Lazy require path to a parser module. The module is loaded on first use. |
-| `pattern?` | `string` \| `string[]` \| `fun(parser: Parser, line: string, bufnr: integer, row: integer): string\|string[]\|nil` | Lua pattern(s) to search each line with. |
-| `resolve?` | `fun(parser: Parser, match: PatternMatch, line: string, bufnr: integer, row: integer): Link\|nil` | Turns one `pattern` match into a `Link`. Optional: without it, the whole match becomes the URL. Return `nil` to ignore it. |
-| `verify_on_conflict?` | `fun(parser: Parser, link: Link, bufnr: integer): boolean\|nil` | Verifies an overlapping match to reject false positives (e.g. a path that does not exist), letting the next candidate be considered. Return `true` to accept; `false` or `nil` lets the next candidate try. |
-| `parse?` | `fun(parser: Parser, line: string, bufnr: integer, row: integer): Link[]\|nil` | Full control: return every link found in `line`. |
+| Field                 | Type                                                                                                               | Purpose                                                                                                                                                                                                     |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name?`               | `string`                                                                                                           | Parser name. Defaults to the parser's key in `parsers`.                                                                                                                                                     |
+| `enabled?`            | `boolean` \| `string` \| `string[]` \| `fun(bufnr: integer, bufname: string): boolean\|nil`                        | Runs only when `true`, when a Lua pattern matches the buffer name, or when the function returns `true`. Absent means off.                                                                                   |
+| `priority?`           | `number` \| `fun(bufnr: integer): number\|nil`                                                                     | Default priority for this parser's links; lower wins overlaps before span length is considered. Defaults to `999`.                                                                                          |
+| `config?`             | `table<string, any>`                                                                                               | Free-form options passed to your parser (unused by `url-open` itself).                                                                                                                                      |
+| `path?`               | `string`                                                                                                           | Lazy require path to a parser module. The module is loaded on first use.                                                                                                                                    |
+| `pattern?`            | `string` \| `string[]` \| `fun(parser: Parser, line: string, bufnr: integer, row: integer): string\|string[]\|nil` | Lua pattern(s) to search each line with.                                                                                                                                                                    |
+| `resolve?`            | `fun(parser: Parser, match: PatternMatch, line: string, bufnr: integer, row: integer): Link\|nil`                  | Turns one `pattern` match into a `Link`. Optional: without it, the whole match becomes the URL. Return `nil` to ignore it.                                                                                  |
+| `verify_on_conflict?` | `fun(parser: Parser, link: Link, bufnr: integer): boolean\|nil`                                                    | Verifies an overlapping match to reject false positives (e.g. a path that does not exist), letting the next candidate be considered. Return `true` to accept; `false` or `nil` lets the next candidate try. |
+| `parse?`              | `fun(parser: Parser, line: string, bufnr: integer, row: integer): Link[]\|nil`                                     | Full control: return every link found in `line`.                                                                                                                                                            |
 
 ### Match (`PatternMatch`) and link (`Link`) shapes
 
@@ -775,6 +777,7 @@ copying the v1 config table will not work. Here is how to port your setup.
 ### Installation
 
 **v1** (lazy load with a command):
+
 ```lua
 {
     "sontungexpt/url-open",
@@ -789,6 +792,7 @@ copying the v1 config table will not work. Here is how to port your setup.
 ```
 
 **v2** (lazy load, no command):
+
 ```lua
 {
     "sontungexpt/url-open",
@@ -813,17 +817,18 @@ end, { desc = "Open URL under cursor" })
 
 ### Configuration
 
-| v1 option | v2 replacement | Notes |
-| --- | --- | --- |
-| `open_app` | `cmd` | Command argv list (target appended), or function `(target) -> full argv`; `nil` uses the OS default |
-| `open_only_when_cursor_on_url` | `exact_cursor_match` | Same meaning, renamed |
-| `highlight_url.all_urls` | `highlight.link` | `boolean`; style `UrlOpenLink` instead of setting `fg`/`bg`/`underline` |
-| `highlight_url.cursor_move` | `highlight.active` | `boolean`; style `UrlOpenLinkActive` instead of setting `fg`/`bg`/`underline` |
-| `deep_pattern` | Built into `urls` parser | Always on |
-| `extra_patterns` | Custom parsers | See [Custom parsers](#custom-parsers) |
-| `:URLOpenHighlightAll` / `:URLOpenHighlightAllClear` | Removed | Automatic highlighting handles this |
+| v1 option                                            | v2 replacement           | Notes                                                                                               |
+| ---------------------------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------- |
+| `open_app`                                           | `cmd`                    | Command argv list (target appended), or function `(target) -> full argv`; `nil` uses the OS default |
+| `open_only_when_cursor_on_url`                       | `exact_cursor_match`     | Same meaning, renamed                                                                               |
+| `highlight_url.all_urls`                             | `highlight.link`         | `boolean`; style `UrlOpenLink` instead of setting `fg`/`bg`/`underline`                             |
+| `highlight_url.cursor_move`                          | `highlight.active`       | `boolean`; style `UrlOpenLinkActive` instead of setting `fg`/`bg`/`underline`                       |
+| `deep_pattern`                                       | Built into `urls` parser | Always on                                                                                           |
+| `extra_patterns`                                     | Custom parsers           | See [Custom parsers](#custom-parsers)                                                               |
+| `:URLOpenHighlightAll` / `:URLOpenHighlightAllClear` | Removed                  | Automatic highlighting handles this                                                                 |
 
 **v1 config:**
+
 ```lua
 require("url-open").setup({
     open_app = "default",
@@ -838,6 +843,7 @@ require("url-open").setup({
 ```
 
 **v2 equivalent:**
+
 ```lua
 require("url-open").setup({
     exact_cursor_match = false,
@@ -852,6 +858,7 @@ require("url-open").setup({
 Inline link groups are defined with `default = true`, so your colorscheme
 wins. See [Highlights](#highlights) for the confirmation window groups. To style them
 yourself:
+
 ```lua
 vim.api.nvim_set_hl(0, "UrlOpenLink", { fg = "#7aa2f7", underline = true })
 vim.api.nvim_set_hl(0, "UrlOpenLinkActive", { fg = "#ff9e64", bold = true, underline = true })

@@ -203,8 +203,10 @@ M.is_excluded = function(bufnr)
     if not api.nvim_buf_is_valid(bufnr) then return true end
 
     local excluded = config.excluded
-    local buftype = api.nvim_get_option_value("buftype", { buf = bufnr })
-    local filetype = api.nvim_get_option_value("filetype", { buf = bufnr })
+
+    local opts = { buf = bufnr }
+    local buftype = api.nvim_get_option_value("buftype", opts)
+    local filetype = api.nvim_get_option_value("filetype", opts)
 
     if buftype == "nofile" and filetype == "url-open" then return true end
 
@@ -251,7 +253,7 @@ M.override = function(override)
         return M.current
     end
 
-    if type(override.opener) == "table"  then
+    if type(override.opener) == "table" then
         vim.notify(
             "url-open: `opener` was renamed to `confirm`; please update your config",
             vim.log.levels.WARN,
