@@ -17,8 +17,8 @@ local M = {}
 ---Open a URL or local path with the system handler.
 ---@param path string
 ---@param opts? url-open.opener.SystemOpts
----@param on_done fun(ok: boolean, result: string)
----@overload fun(path: any, on_done: fun(ok: boolean, result: string))
+---@param on_done fun(ok: boolean, msg: string)
+---@overload fun(path: any, on_done: fun(ok: boolean, msg: string))
 function M.open(path, opts, on_done)
     vim.validate("path", path, "string")
 
@@ -41,14 +41,15 @@ function M.open(path, opts, on_done)
             local buf = vim.fn.bufadd(path)
 
             if buf == 0 then
-                on_done(false, "could not prepare buffer for " .. path)
+                on_done(false, "Could not prepare buffer for file: " .. path)
                 return
             end
 
             if vim.bo[buf].buftype ~= "" then
-                on_done(false, "buffer is already associated with a special buffer")
+                on_done(false, "Buffer is already associated with a special buffer: " .. path)
                 return
             end
+
             vim.bo[buf].buflisted = true
             vim.bo[buf].binary = buffer_opts.binary or false
 
@@ -62,16 +63,26 @@ function M.open(path, opts, on_done)
             local old_modelines, old_exrc = vim.o.modelines, vim.o.exrc
             vim.o.modelines, vim.o.exrc = 0, false
 
-            vim.fn.bufload(buf)
-            if buffer_opts.split then
-                vim.api.nvim_open_win(buf, true, { split = buffer_opts.split })
-            else
-                vim.api.nvim_set_current_buf(buf)
-            end
+            local ok, err = pcall(function()
+                vim.fn.bufload(buf)
+                if buffer_opts.split then
+                    local win_id = vim.api.nvim_open_win(buf, true, { split = buffer_opts.split })
+                    if win_id == 0 then
+                        error("Could not open window for file: " .. path)
+                    end
+                else
+                    vim.api.nvim_set_current_buf(buf)
+                end
+            end)
 
             vim.o.modelines, vim.o.exrc = old_modelines, old_exrc
 
-            on_done(true, "opened file" .. path)
+            if not ok then
+                on_done(false, tostring(err):gsub("^.-:%d+: ", ""))
+                return
+            end
+
+            on_done(true, "Opened file: " .. path)
         end)
 
         return
@@ -87,7 +98,7 @@ function M.open(path, opts, on_done)
     else
         local open_cmd, err = vim.ui._get_open_cmd()
         if not open_cmd then
-            on_done(false, err or "no system opener found")
+            on_done(false, err or "No system opener found")
             return
         end
         cmd = vim.list_slice(open_cmd)
@@ -97,7 +108,7 @@ function M.open(path, opts, on_done)
     vim.system(cmd, { text = true, detach = true }, function(obj)
         vim.schedule(function()
             if obj.code == 0 and (obj.signal or 0) == 0 then
-                on_done(true, "Open " .. path .. "successfully")
+                on_done(true, "Opened: " .. path)
                 return
             end
 

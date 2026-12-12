@@ -1084,79 +1084,6 @@ end
 -- Effects: display content or open an approved target
 -------------------------------------------------------------------------------
 
-
-
-
---- Open an unsafe regular file in a new split using its normal named buffer.
---- Text remains editable; binary or uninspectable data is read-only.
----@param plan url-open.confirm.BufferPlan
----@return boolean ok
----@return string|nil err
-local function open_file_buffer(plan)
-	local data, stat = read_file(plan.target, TEXT_INSPECTION_BYTES)
-	local expected_stat = stat
-	local binary = plan.binary == true
-	if data and stat then
-		if (plan.identity and file_snapshot_changed(plan.identity, file_snapshot(stat)))
-			or (plan.fingerprint and vim.fn.sha256(data) ~= plan.fingerprint)
-		then
-			return false, "This file changed after you confirmed. For safety, it was not opened."
-		end
-		binary = binary or is_binary(data)
-	else
-		-- Inspection failure is fail-closed: only show a still-regular file, read-only.
-		expected_stat = uv.fs_stat(plan.target)
-		if not expected_stat or expected_stat.type ~= "file" then
-			return false, "This item is no longer a regular file, so it was not opened."
-		end
-		if plan.identity and file_snapshot_changed(plan.identity, file_snapshot(expected_stat)) then
-			return false, "This file changed after you confirmed and could not be verified again. It was not opened."
-		end
-		binary = true
-	end
-
-	local buf = vim.fn.bufadd(plan.target)
-	if buf == 0 or not api.nvim_buf_is_valid(buf) then
-		return false, "url-open could not prepare this file to open."
-	end
-	if vim.bo[buf].buftype ~= "" then
-		return false, "url-open cannot use this path because it is already associated with a special buffer."
-	end
-	vim.bo[buf].buflisted = true
-	vim.bo[buf].modeline = false
-	vim.bo[buf].binary = binary
-
-	-- Use Neovim's normal file reader, then display the named buffer in a split.
-	local old_modelines, old_exrc = vim.o.modelines, vim.o.exrc
-	vim.o.modelines, vim.o.exrc = 0, false
-	local ok, win = pcall(function()
-		vim.fn.bufload(buf)
-		if not api.nvim_buf_is_loaded(buf) then
-			error("url-open could not load the file buffer")
-		end
-
-		local loaded_stat = uv.fs_stat(plan.target)
-		if not loaded_stat or loaded_stat.type ~= "file" then
-			error("file disappeared while url-open was loading it")
-		end
-		if expected_stat and file_snapshot_changed(file_snapshot(expected_stat), file_snapshot(loaded_stat)) then
-			error("file changed while url-open was loading it")
-		end
-		return api.nvim_open_win(buf, true, { split = config.confirm.split or "right" })
-	end)
-	vim.o.modelines, vim.o.exrc = old_modelines, old_exrc
-	if not ok or win == 0 then
-		return false, "url-open could not open a new window for this file."
-	end
-
-	if binary then
-		vim.bo[buf].modifiable = false
-		vim.bo[buf].readonly = true
-	end
-	return true
-end
-
-
 --- Execute an approved plan. An OS-handler failure returns a separately
 --- confirmable fallback plan instead of opening it silently.
 ---@param plan url-open.confirm.Plan
@@ -1165,7 +1092,9 @@ end
 local function execute(plan, opts, on_done)
 	if plan.action == "os" then
 		---@cast plan url-open.confirm.SystemPlan
-		require("url-open.opener.system").open(plan.target, opts, function(ok, result)
+		local open_opts = opts or {}
+		open_opts.is_uri = plan.source_kind == "url"
+		require("url-open.opener.system").open(plan.target, open_opts, function(ok, result)
 			if ok then
 				on_done(true, nil, plan)
 			else
@@ -1174,10 +1103,44 @@ local function execute(plan, opts, on_done)
 		end)
 		return
 	end
+
 	if plan.action == "view" then
 		---@cast plan url-open.confirm.BufferPlan
-		local ok, err = open_file_buffer(plan)
-		on_done(ok, err, ok and plan or nil)
+		-- Final safety check before opening in Neovim.
+		local data, stat = read_file(plan.target, TEXT_INSPECTION_BYTES)
+		local binary = plan.binary == true
+		if data and stat then
+			if (plan.identity and file_snapshot_changed(plan.identity, file_snapshot(stat)))
+				or (plan.fingerprint and vim.fn.sha256(data) ~= plan.fingerprint)
+			then
+				on_done(false, "This file changed after you confirmed. For safety, it was not opened.", nil)
+				return
+			end
+			binary = binary or is_binary(data)
+		else
+			-- Inspection failure is fail-closed: only show a still-regular file, read-only.
+			local current_stat = uv.fs_stat(plan.target)
+			if not current_stat or current_stat.type ~= "file" then
+				on_done(false, "This item is no longer a regular file, so it was not opened.", nil)
+				return
+			end
+			if plan.identity and file_snapshot_changed(plan.identity, file_snapshot(current_stat)) then
+				on_done(false, "This file changed after you confirmed and could not be verified again. It was not opened.", nil)
+				return
+			end
+			binary = true
+		end
+
+		require("url-open.opener.system").open(plan.target, {
+			is_uri = false,
+			buffer = {
+				split = config.confirm.split or "right",
+				readonly = binary,
+				binary = binary,
+			},
+		}, function(ok, msg)
+			on_done(ok, ok and nil or msg, ok and plan or nil)
+		end)
 		return
 	end
 
@@ -1349,7 +1312,7 @@ function M.open(input, opts, on_done)
 			if not continued then
 				finish("error", "url-open could not complete this request: " .. printable(continue_err))
 			end
-		end, printable)
+		end)
 		if not ok then
 			finish("error", "url-open could not show the confirmation window: " .. printable(err))
 		end

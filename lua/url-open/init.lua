@@ -43,19 +43,19 @@ function M.open_url_under_cursor()
 
     local confirm = config.confirm
     if not confirm or confirm.enabled == false then
-        require("url-open.opener.system").open(url, opts, function(ok, result)
+        require("url-open.opener.system").open(url, opts, function(ok, msg)
             if ok then
                 Notifier.info("Opened: " .. url)
             else
-                Notifier.error(result)
+                Notifier.error(msg)
             end
         end)
     else
-        require("url-open.opener.confirm").open(url, opts, function(status, message)
+        require("url-open.opener.confirm").open(url, opts, function(status, msg)
             if status == "ok" then
-                Notifier.info(message)
+                Notifier.info(msg)
             elseif status == "error" then
-                Notifier.error(message)
+                Notifier.error(msg)
             end
         end)
     end
