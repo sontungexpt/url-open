@@ -86,10 +86,6 @@ require("url-open").setup({
     -- cmd = { "xdg-open" }                          -- -> { "xdg-open", target }
     -- cmd = function(target) return { "xdg-open", target }, true end
 
-    -- Open local files in Neovim instead of the OS handler.
-    -- URLs still use the system opener.
-    file_as_buffer = false,
-
     -- Confirmation/safety prompt.
     confirm = {
         enabled = true,      -- false skips confirmation/safety checks and opens directly
