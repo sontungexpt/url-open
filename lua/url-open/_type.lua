@@ -61,7 +61,7 @@
 ---@class url-open.Config
 ---@field exact_cursor_match boolean true: pick a link only when the cursor is on it; false: fall back to the nearest link to the right, then the last one on the row
 ---@field native_mapping boolean create a native `gx` keymap that opens the URL under the cursor
----@field cmd? string[]|fun(path: string): (string[]|nil, boolean?) Custom system command. string[] appends target; function receives target and returns argv plus optional raw flag (true = use argv as-is). nil uses the OS default.
+---@field cmd? string[]|fun(path: string): (string[]|nil, boolean?) Custom system command. string[] appends target; function receives target and returns argv plus optional `raw_cmd` flag (true = use argv as-is). nil uses the OS default.
 ---@field confirm url-open.Config.Confirm Confirmation/safety UI options
 ---@field highlight url-open.Config.HighlightGroups highlight settings
 ---@field excluded  url-open.Config.Excluded buffers to skip

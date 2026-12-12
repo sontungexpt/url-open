@@ -86,6 +86,10 @@ require("url-open").setup({
     -- cmd = { "xdg-open" }                          -- -> { "xdg-open", target }
     -- cmd = function(target) return { "xdg-open", target }, true end
 
+    -- Open local files in Neovim instead of the OS handler.
+    -- URLs still use the system opener.
+    file_as_buffer = false,
+
     -- Confirmation/safety prompt.
     confirm = {
         enabled = true,      -- false skips confirmation/safety checks and opens directly
@@ -334,7 +338,7 @@ safety review.
 
 To use a custom opener command, set `cmd`. It can be:
 - an argv list (table) — the target is appended automatically
-- a function `(target) -> argv, raw?` — returns argv; if `raw == true` it is used as-is, otherwise target is appended
+- a function `(target) -> argv, raw_cmd?` — returns argv; if `raw_cmd == true` it is used as-is, otherwise target is appended
 
 If `cmd` is `nil` (default), the OS handler is used.
 
@@ -343,7 +347,7 @@ require("url-open").setup({
     cmd = { "xdg-open" }, -- becomes: { "xdg-open", target }
     -- cmd = { "firefox", "--new-tab" }
     -- cmd = function(target)
-    --     return { "firefox", "--new-tab", target }, true -- raw: use as-is
+    --     return { "firefox", "--new-tab", target }, true -- raw_cmd: use as-is
     -- end
 })
 ```

@@ -6,10 +6,9 @@ local nvim_buf_clear_namespace = api.nvim_buf_clear_namespace
 --- @class url-open.Renderer
 local M = {}
 
-require("url-open.highlights").ensure("links")
+local Highlights = require("url-open.highlights")
+Highlights.ensure("links")
 
-local LINK_HL_GROUP = "UrlOpenLink"
-local ACTIVE_HL_GROUP = "UrlOpenLinkActive"
 
 --- Clear viewport links in a buffer range.
 ---
@@ -32,7 +31,7 @@ end
 --- @param link url-open.Link
 --- @param active? boolean use the active-link group
 function M.render(bufnr, namespace, link, active)
-    local hl_group = link.hl_group or (active and ACTIVE_HL_GROUP or LINK_HL_GROUP)
+    local hl_group = link.hl_group or (active and Highlights.LINK_ACTIVE or Highlights.LINK)
 
     nvim_buf_set_extmark(bufnr, namespace, link.row, link.col_start, {
         end_col = link.col_end,

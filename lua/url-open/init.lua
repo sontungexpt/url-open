@@ -1257,10 +1257,10 @@ function M.open_url_under_cursor()
     local logger = require("url-open.logger")
     local win = api.nvim_get_current_win()
     local bufnr = api.nvim_win_get_buf(win)
-    local pos = api.nvim_win_get_cursor(win)
     local url
 
     if api.nvim_buf_is_loaded(bufnr) and not is_buffer_skipped(bufnr) then
+        local pos = api.nvim_win_get_cursor(win)
         -- Reuse the cursor-row cache when valid; otherwise parse this row now.
         -- `row_links()` never consumes `cursor.dirty`, so opening a link cannot
         -- suppress a pending active-extmark refresh in the deferred flush.
@@ -1270,22 +1270,16 @@ function M.open_url_under_cursor()
     end
 
     if not url then
-        logger.warn("No URL found")
+        logger.warn("No Link found")
         return
     end
 
     local confirm = config.confirm
     local cmd = config.cmd
-    local raw = false
+    local opts = { cmd = cmd, raw_cmd = false }
     if type(cmd) == "function" then
-        local ok, res, is_raw = pcall(cmd, url)
-        if not ok then
-            logger.error("cmd function error: " .. tostring(res))
-            return
-        end
-        cmd, raw = res, is_raw == true
+        opts.cmd, opts.raw_cmd = cmd(url)
     end
-    local opts = { cmd = cmd, raw = raw }
     if not confirm or confirm.enabled == false then
         require("url-open.opener.system").open(url, opts, function(ok, result)
             if not ok then
@@ -1309,7 +1303,7 @@ function M.setup(opts)
 
     if config.native_mapping then
         vim.keymap.set("n", "gx", M.open_url_under_cursor, {
-            desc = "Open URL under cursor",
+            desc = "Open Link under cursor",
         })
     end
 

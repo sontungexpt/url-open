@@ -1413,7 +1413,7 @@ function M.open(input, opts, on_done)
 			return
 		end
 
-		local open_opts = { cmd = opts and opts.cmd or config.cmd, raw = opts and opts.raw }
+		local open_opts = { cmd = opts and opts.cmd or config.cmd, raw_cmd = opts and opts.raw_cmd }
 		execute(current, open_opts, function(opened, open_err, result_plan)
 			if not opened and current.action == "view" and current.revalidate then
 				-- Detect a change between the last validation and the final file read.
