@@ -691,7 +691,7 @@ local function access_error_plan(target, err)
         or text:find("no such file or directory", 1, true) or text:find("not a directory", 1, true)
     local reason = missing and ("This path does not exist: " .. printable(target))
         or "url-open could not access this path. Check that it exists and that you have permission to read it."
-    return blocked_plan(target, reason, { target = target })
+    return blocked_plan(target, reason, { target = target, missing = missing or nil })
 end
 
 ---@param path string
@@ -1023,18 +1023,26 @@ function M.open(input, opts, on_done)
     local default_yes = confirm.default_yes == true
     -- default "ask" (or any unknown value) falls back to interactive confirmation
     local label = printable(plan.target or (type(input) == "string" and input or ("<" .. type(input) .. " input>")))
+    if plan.action == "blocked" and plan.missing then
+        finish("error", plan.reason or ("This path does not exist: " .. label))
+        return
+    end
     if plan.action == "blocked" and not safe_only then
         -- Never hard-block in interactive mode: warn and let the user decide.
         plan = warning_plan(plan, input, label)
     end
 
     local function unblock_as_view(p, fallback_target)
-        if p.action ~= "blocked" then return p end
+        if p.action ~= "blocked" or p.missing then return p end
         return warning_view_plan(p, p.target or fallback_target)
     end
 
     local run_approved
     local function confirm_plan(next_plan, retries, changed)
+        if next_plan.action == "blocked" and next_plan.missing then
+            finish("error", next_plan.reason or ("This path does not exist: " .. label))
+            return
+        end
         local bypass = safe_only or (trust_safe and next_plan.action ~= "blocked" and next_plan.unsafe ~= true)
         if bypass then
             local safe_plan, reason = auto_plan(next_plan)
@@ -1058,6 +1066,10 @@ function M.open(input, opts, on_done)
 
     run_approved = function(approved, retries)
         local current = unblock_as_view(revalidate_plan(approved), approved.target or label)
+        if current.action == "blocked" and current.missing then
+            finish("error", current.reason or ("This path does not exist: " .. label))
+            return
+        end
         if plan_changed(approved, current) then
             if retries >= MAX_REVALIDATION_RETRIES then
                 finish("error", "This target kept changing while you were reviewing it, so nothing was opened: " .. label)
@@ -1071,6 +1083,10 @@ function M.open(input, opts, on_done)
         execute(current, open_opts, function(opened, open_err, result_plan)
             if not opened and current.action == "view" and current.revalidate then
                 local fresh = unblock_as_view(revalidate_plan(current), current.target or label)
+                if fresh.action == "blocked" and fresh.missing then
+                    finish("error", fresh.reason or ("This path does not exist: " .. label))
+                    return
+                end
                 if plan_changed(current, fresh) then
                     if retries >= MAX_REVALIDATION_RETRIES then
                         finish("error",

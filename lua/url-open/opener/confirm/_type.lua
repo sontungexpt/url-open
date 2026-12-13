@@ -35,6 +35,7 @@
 ---@field fingerprint? string Content fingerprint for revalidation.
 ---@field unsafe? boolean Whether the target is considered risky.
 ---@field binary? boolean Whether the file content is binary.
+---@field missing? boolean Whether the target path does not exist.
 ---@field prompt? url-open.confirm.Prompt Confirmation prompt to display.
 ---@field revalidate? fun(): url-open.confirm.Plan Recompute the plan before executing it.
 
