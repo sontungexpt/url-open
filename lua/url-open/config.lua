@@ -255,16 +255,6 @@ M.override = function(override)
         return M.current
     end
 
-    if type(override.opener) == "table" then
-        vim.notify(
-            "url-open: `opener` was renamed to `confirm`; please update your config",
-            vim.log.levels.WARN,
-            { title = "url-open" }
-        )
-        override.confirm = override.opener
-        override.opener = nil
-    end
-
     for key, value in pairs(override) do
         config[key] = merge(config[key], value)
     end
