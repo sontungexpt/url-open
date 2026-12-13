@@ -30,6 +30,8 @@ local MAX_INPUT_LENGTH = 8000
 local TEXT_INSPECTION_BYTES = 1024 * 1024
 local MAX_REVALIDATION_RETRIES = 3
 local EXECUTE_PERMISSION_BITS = 0x49 -- 0o111
+local DEEP_SCAN_BYTES = 8 * 1024 * 1024
+local DANGEROUS_EMBEDDED_MARKERS = { "vbaProject.bin", "vbaProjectSignature.bin", "word/vbaProject.bin", "xl/vbaProject.bin", "ppt/vbaProject.bin" }
 
 local function set(words)
     local t = {}
@@ -239,9 +241,6 @@ local function has_executable_signature(data)
     end
     return false
 end
-
-local DEEP_SCAN_BYTES = 8 * 1024 * 1024
-local DANGEROUS_EMBEDDED_MARKERS = { "vbaProject.bin", "vbaProjectSignature.bin", "word/vbaProject.bin", "xl/vbaProject.bin", "ppt/vbaProject.bin" }
 
 --- Check text for active markup tags.
 ---@param text string Text/buffer to scan.
