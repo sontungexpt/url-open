@@ -496,7 +496,7 @@ local function plan_url(url, scheme)
             lines[#lines + 1] =
             "The address has extra text before the host. Check that it points to the site you expect."
         end
-        if host:find("[\128-\255]") or host:lower():find("xn--", 1, true) then
+        if host and (host:find("[\128-\255]") or host:lower():find("xn--", 1, true)) then
             lines[#lines + 1] = "The host uses non-ASCII or punycode characters. Make sure it is the site you expect."
         end
     end
