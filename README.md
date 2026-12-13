@@ -564,7 +564,7 @@ If both are set, both run and their results are combined.
 {
     col_start = match.col_start,
     col_end   = match.col_end,
-    url       = match.value, -- the whole matched text
+    target    = match.value, -- the whole matched text
 }
 ```
 
@@ -919,7 +919,8 @@ require("url-open").setup({
                 return {
                     col_start = match.col_start,
                     col_end   = match.col_end,
-                    url       = "https://www.npmjs.com/package/" .. match.value,
+                    target    = "https://www.npmjs.com/package/" .. match.value,
+                    kind      = "url",
                 }
             end,
         },
