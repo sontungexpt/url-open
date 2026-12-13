@@ -22,6 +22,7 @@ local LINK_NS = api.nvim_create_namespace("url-open.link")
 local ACTIVE_NS = api.nvim_create_namespace("url-open.link-active")
 local DEBOUNCE_MS = 100
 
+---@class url-open.decorator
 local M = {}
 
 -- ============================================================================

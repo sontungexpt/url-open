@@ -354,10 +354,10 @@ For risky files (executable/active content), `url-open` shows a warning:
 - `y` — open in Neovim (safer; binary files are read-only)
 - `O` — open with the default application (may run code/actions)
 
-Normal binary files (for example PNG images) open with the default application
-after confirmation. `confirm.split` controls where Neovim opens files: `"left"`,
-`"right"`, `"above"`, or `"below"`. Missing or invalid targets are reported as
-errors.
+Text files open in Neovim after confirmation. Binary files (for example PNG
+images) open with the default application after confirmation. `confirm.split`
+controls where Neovim opens files: `"left"`, `"right"`, `"above"`, or `"below"`.
+Missing or invalid targets are reported as errors.
 
 ## Cursor matching
 

@@ -22,8 +22,7 @@
 ---@field target? string Target/path to highlight in the body.
 ---@field title? string Window title.
 ---@field warning? boolean Show warning styling.
----@field unsafe_file? boolean Offer the "open with default app" action for a risky file.
----@field default_yes boolean Default choice when Enter is pressed.
+---@field allow_os_open? boolean Offer the "open with default app" action for a file.
 
 --- Common fields shared by all plan variants.
 ---@class url-open.confirm.PlanBase

@@ -6,10 +6,12 @@ local config = Config.current
 local M = {}
 
 --- @param bufnr? integer 0 for current buffer, nil for all buffers
+--- @see url-open.decorator.enable
 function M.enable_highlighting(bufnr)
     require("url-open.decorator").enable(bufnr)
 end
 
+--- @see url-open.decorator.disable
 --- @param bufnr? integer 0 for current buffer, nil for all buffers
 function M.disable_highlighting(bufnr)
     require("url-open.decorator").disable(bufnr)
