@@ -1285,7 +1285,7 @@ local SCAN = {}
 ---@type url-open.Parser
 return {
 	--- Validate existence only when this candidate conflicts with another.
-	verify_on_conflict = function(_, link, _bufnr) return fs_access(link.url, 0) == true end,
+	verify_on_conflict = function(_, link, _bufnr) return fs_access(link.target, 0) == true end,
 
 	parse = function(_, line, bufnr, _row)
 		local scan_line, attributes = line, nil
