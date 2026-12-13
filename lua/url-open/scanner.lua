@@ -314,7 +314,7 @@ local function collect_candidates(bufnr, first_row, lines, parsers, parser_count
         if not line then return end
 
         local col_start, col_end = link.col_start, link.col_end
-        if #link.url == 0 or col_start < 0 or col_end <= col_start or col_end > #line then return end
+        if #link.target == 0 or col_start < 0 or col_end <= col_start or col_end > #line then return end
 
         local priority = link.priority
         if type(priority) ~= "number" then priority = fallback_priority end
@@ -370,7 +370,7 @@ local function collect_candidates(bufnr, first_row, lines, parsers, parser_count
                         if resolve then
                             link = resolve(parser, match, line, bufnr, row)
                         else
-                            link = { col_start = match.col_start, col_end = match.col_end, url = match.value }
+                            link = { col_start = match.col_start, col_end = match.col_end, target = match.value }
                         end
 
                         if link then queue(link, row, parser, priority) end

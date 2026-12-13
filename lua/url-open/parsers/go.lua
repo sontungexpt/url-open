@@ -180,7 +180,8 @@ local function make_link(col, path)
 		{
 			col_start = start,
 			col_end = start + #path,
-			url = GO_URL .. path,
+			target = GO_URL .. path,
+			kind = "url",
 		},
 	}
 end

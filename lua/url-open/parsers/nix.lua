@@ -338,7 +338,8 @@ local function add_lock_link(links, frame)
 	row_links[#row_links + 1] = {
 		col_start = frame.repo_col,
 		col_end = frame.repo_col + #frame.repo,
-		url = "https://" .. host .. "/" .. frame.owner .. "/" .. frame.repo,
+		target = "https://" .. host .. "/" .. frame.owner .. "/" .. frame.repo,
+		kind = "url",
 	}
 end
 
@@ -611,7 +612,8 @@ return {
 		return {
 			col_start = col_start,
 			col_end = col_start + #ref,
-			url = url,
+			target = url,
+			kind = "url",
 		}
 	end,
 }

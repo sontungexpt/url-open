@@ -25,7 +25,8 @@ return {
         return {
             col_start = col,
             col_end = col + #name,
-            url = NUGET_URL .. name .. "/",
+            target = NUGET_URL .. name .. "/",
+            kind = "url",
         }
     end,
 }

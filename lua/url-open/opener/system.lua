@@ -11,7 +11,7 @@ local M = {}
 ---@class url-open.opener.SystemOpts
 ---@field cmd? string[] Custom system command argv.
 ---@field raw_cmd? boolean When true, use `cmd` as-is (do not append target).
----@field is_uri? boolean Whether the input is a URI; nil enables automatic detection.
+---@field kind? "url"|"path" Target kind; nil enables automatic detection.
 ---@field buffer? false|url-open.opener.SystemOpts.Buffer Open local files in Neovim; false or nil uses the OS handler.
 
 ---Open a URL or local path with the system handler.
@@ -29,14 +29,14 @@ function M.open(path, opts, on_done)
 
     opts = opts or {}
 
-    local is_uri = opts.is_uri
-    if is_uri == nil then is_uri = vim.uri.parse(path) ~= nil end
+    local kind = opts.kind
+    if kind == nil then kind = vim.uri.parse(path) ~= nil and "url" or "path" end
 
-    if not is_uri then path = vim.fs.normalize(path) end
+    if kind == "path" then path = vim.fs.normalize(path) end
 
     local buffer_opts = opts.buffer
 
-    if buffer_opts and not is_uri then
+    if buffer_opts and kind == "path" then
         vim.schedule(function()
             local buf = vim.fn.bufadd(path)
 

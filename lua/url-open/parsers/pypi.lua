@@ -362,7 +362,8 @@ local function add_link(links, count, pos, name)
     links[count] = {
         col_start = col_start,
         col_end = col_start + #name,
-        url = PYPI_URL .. name .. "/",
+        target = PYPI_URL .. name .. "/",
+        kind = "url",
     }
 
     return count

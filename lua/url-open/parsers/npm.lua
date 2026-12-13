@@ -62,7 +62,8 @@ local function build_dependency_links(bufnr)
 		links[#links + 1] = {
 			col_start = col_start,
 			col_end = col_end,
-			url = NPM_URL .. name,
+			target = NPM_URL .. name,
+			kind = "url",
 		}
 	end
 

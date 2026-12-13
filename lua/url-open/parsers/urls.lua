@@ -290,7 +290,8 @@ local function scan(line, pattern, accept, prefix, links)
 			links[#links + 1] = {
 				col_start = s - 1,
 				col_end = s - 1 + #url,
-				url = prefix and (prefix .. url) or url,
+				target = prefix and (prefix .. url) or url,
+				kind = "url",
 			}
 		elseif scheme and str_find(value, "://", 1, true) then
 			-- `xs:http://a.com`: the rejected prefix hides a real URL.
@@ -321,7 +322,7 @@ return {
 				-- `pos` (one-based '<') equals the zero-based column of the first URL byte.
 				if url then
 					links = links or {}
-					links[#links + 1] = { col_start = pos, col_end = pos + #inner, url = url }
+					links[#links + 1] = { col_start = pos, col_end = pos + #inner, target = url, kind = "url" }
 				end
 			end
 		end

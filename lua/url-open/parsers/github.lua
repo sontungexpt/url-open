@@ -136,7 +136,8 @@ return {
 		return {
 			col_start = col_start,
 			col_end = col_start + #owner + 1 + #repo,
-			url = GITHUB_URL .. owner .. "/" .. name,
+			target = GITHUB_URL .. owner .. "/" .. name,
+			kind = "url",
 		}
 	end,
 }

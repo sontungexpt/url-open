@@ -941,7 +941,8 @@ local function add_path(scan, col_start, value, kind, normalized)
 	links[#links + 1] = {
 		col_start = col_start,
 		col_end = col_start + #value,
-		url = url,
+		target = url,
+		kind = "path",
 	}
 end
 

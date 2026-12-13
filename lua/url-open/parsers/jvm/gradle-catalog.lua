@@ -374,7 +374,8 @@ local function build_catalog_links(bufnr)
 		links[#links + 1] = {
 			col_start = col_start,
 			col_end = col_end,
-			url = url,
+			target = url,
+			kind = "url",
 		}
 	end
 

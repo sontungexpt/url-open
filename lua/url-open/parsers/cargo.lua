@@ -422,7 +422,8 @@ local function make_link(col, name)
     return {
         col_start = col,
         col_end = col + #name,
-        url = CRATE_URL .. name,
+        target = CRATE_URL .. name,
+        kind = "url",
     }
 end
 

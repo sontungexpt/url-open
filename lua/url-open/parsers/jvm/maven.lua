@@ -121,7 +121,8 @@ return {
 					links[#links + 1] = {
 						col_start = col,
 						col_end = col + #artifact,
-						url = dependency_url.artifact(group, artifact),
+						target = dependency_url.artifact(group, artifact),
+						kind = "url",
 					}
 				end
 

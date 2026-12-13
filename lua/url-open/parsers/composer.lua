@@ -321,7 +321,8 @@ return {
 			{
 				col_start = start,
 				col_end = start + #name,
-				url = url,
+				target = url,
+				kind = "url",
 			},
 		}
 	end,

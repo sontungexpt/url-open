@@ -686,8 +686,8 @@ end
 ---@return url-open.confirm.BlockedPlan plan
 local function access_error_plan(target, err)
     local text = tostring(err or "")
-    local missing = text:find("ENOENT", 1, true) or text:find("ENOTDIR", 1, true)
-        or text:find("no such file or directory", 1, true) or text:find("not a directory", 1, true)
+    local missing = (text:find("ENOENT", 1, true) or text:find("ENOTDIR", 1, true)
+        or text:find("no such file or directory", 1, true) or text:find("not a directory", 1, true)) ~= nil
     local reason = missing and ("This path does not exist: " .. printable(target))
         or "url-open could not access this path. Check that it exists and that you have permission to read it."
     return blocked_plan(target, reason, { target = target, missing = missing or nil })
@@ -731,8 +731,9 @@ end
 
 --- Classify input as an OS-open, Neovim-view, or blocked plan (no side effects).
 ---@param input any
+---@param opts? { kind?: "url"|"path" }
 ---@return url-open.confirm.Plan
-function M.plan(input)
+function M.plan(input, opts)
     if type(input) ~= "string" then
         return blocked_plan("<" .. type(input) .. " input>", "Please provide a URL or file path.")
     end
@@ -745,6 +746,15 @@ function M.plan(input)
     if input:find("%c") then
         return blocked_plan(input, "This URL or file path contains unsupported control characters.")
     end
+
+    local kind = opts and opts.kind
+    if kind == "path" then
+        if is_windows and is_windows_special_path(input) then
+            return blocked_plan(input, "For safety, network and device paths are not opened.")
+        end
+        return plan_path(input)
+    end
+
     if is_windows and is_windows_special_path(input) then
         return blocked_plan(input, "For safety, network and device paths are not opened.")
     end
@@ -760,20 +770,29 @@ function M.plan(input)
     if scheme and not is_windows then
         local candidate = scheme:lower()
         local known = candidate == "file" or LINK_SCHEMES[candidate] or BLOCKED_SCHEMES[candidate]
-        if not known and uv.fs_stat(input) then return plan_path(input) end
+        if kind ~= "url" and not known and uv.fs_stat(input) then return plan_path(input) end
     end
     if is_windows and scheme and #scheme == 1 then scheme = nil end
-    if not scheme then return plan_path(input) end
+    if not scheme then
+        if kind == "url" then
+            return blocked_plan(input, "This URL is missing a scheme.", { target = input, source_kind = "url" })
+        end
+        return plan_path(input)
+    end
 
     scheme = scheme:lower()
     if scheme == "file" then
         local path, reason = file_url_to_path(input)
         return path and plan_path(path) or blocked_plan(input, reason or "This file link is invalid.")
     end
-    if input:find("%s") or input:find("\\", 1, true) then
-        return blocked_plan(input, "This link contains spaces or invalid characters.")
+    if kind == "url" or kind == nil then
+        if input:find("%s") or input:find("\\", 1, true) then
+            return blocked_plan(input, "This link contains spaces or invalid characters.")
+        end
+        return plan_url(input, scheme)
     end
-    return plan_url(input, scheme)
+
+    return plan_path(input)
 end
 
 --- Build confirmation prompt text for a plan.
@@ -933,7 +952,7 @@ local function execute(plan, opts, on_done)
         require("url-open.opener.system").open(target, {
             cmd = opts and opts.cmd,
             raw_cmd = opts and opts.raw_cmd,
-            is_uri = plan.source_kind == "url",
+            kind = plan.source_kind == "url" and "url" or "path",
         }, function(ok, result)
             if ok then on_done(true, nil, plan) else on_done(false, result, plan.fallback and plan.fallback() or nil) end
         end)
@@ -968,7 +987,7 @@ local function execute(plan, opts, on_done)
         end
 
         require("url-open.opener.system").open(target, {
-            is_uri = false,
+            kind = "path",
             buffer = { split = config.confirm.split or "right", readonly = binary, binary = binary },
         }, function(ok, msg)
             on_done(ok, ok and nil or msg, ok and plan or nil)
@@ -1008,7 +1027,7 @@ function M.open(input, opts, on_done)
         end
     end
 
-    local ok, plan = pcall(M.plan, input)
+    local ok, plan = pcall(M.plan, input, opts)
     if not ok then
         finish("error", "url-open could not safely check this target: " .. printable(plan))
         return

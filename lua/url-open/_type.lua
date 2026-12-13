@@ -16,7 +16,8 @@
 ---@class url-open.Link
 ---@field col_start integer first byte of the link text (inclusive)
 ---@field col_end   integer byte after the link text (exclusive)
----@field url       string target to open; must not be empty
+---@field target    string target to open; must not be empty
+---@field kind?     "url"|"path" Optional parser hint for target classification: "url" or "path"
 ---@field hl_group? string highlight group; defaults to the built-in link group
 ---@field row?      integer row the link sits on; defaults to the row being parsed
 ---@field priority? number lower wins overlaps; overrides the parser's default priority

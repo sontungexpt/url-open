@@ -47,7 +47,8 @@ return {
         return {
             col_start = col_start,
             col_end = col_start + #name,
-            url = GEM_URL .. name,
+            target = GEM_URL .. name,
+            kind = "url",
         }
     end,
 }

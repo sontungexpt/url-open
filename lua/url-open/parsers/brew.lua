@@ -43,7 +43,8 @@ return {
 		return {
 			col_start = pos - 1,
 			col_end = pos - 1 + #name,
-			url = prefix .. name,
+			target = prefix .. name,
+			kind = "url",
 		}
 	end,
 }

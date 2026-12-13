@@ -589,7 +589,7 @@ Control fields (`name`, `enabled`, `priority`, `config`, `path`) belong in the
 | `config?`             | `table<string, any>`                                                                                               | Free-form options passed to your parser (unused by `url-open` itself).                                                                                                                                      |
 | `path?`               | `string`                                                                                                           | Lazy require path to a parser module. The module is loaded on first use.                                                                                                                                    |
 | `pattern?`            | `string` \| `string[]` \| `fun(parser: Parser, line: string, bufnr: integer, row: integer): string\|string[]\|nil` | Lua pattern(s) to search each line with.                                                                                                                                                                    |
-| `resolve?`            | `fun(parser: Parser, match: PatternMatch, line: string, bufnr: integer, row: integer): Link\|nil`                  | Turns one `pattern` match into a `Link`. Optional: without it, the whole match becomes the URL. Return `nil` to ignore it.                                                                                  |
+| `resolve?`            | `fun(parser: Parser, match: PatternMatch, line: string, bufnr: integer, row: integer): Link\|nil`                  | Turns one `pattern` match into a `Link`. Optional: without it, the whole match becomes the target. Return `nil` to ignore it.                                                                                  |
 | `verify_on_conflict?` | `fun(parser: Parser, link: Link, bufnr: integer): boolean\|nil`                                                    | Verifies an overlapping match to reject false positives (e.g. a path that does not exist), letting the next candidate be considered. Return `true` to accept; `false` or `nil` lets the next candidate try. |
 | `parse?`              | `fun(parser: Parser, line: string, bufnr: integer, row: integer): Link[]\|nil`                                     | Full control: return every link found in `line`.                                                                                                                                                            |
 
@@ -616,11 +616,12 @@ Your `parse` or `resolve` must return a link:
 
 ```lua
 --- link
-{ col_start = 0, col_end = 8, url = "https://example.com/123", hl_group = "MyLink", row = 0 }
+{ col_start = 0, col_end = 8, target = "https://example.com/123", kind = "url", hl_group = "MyLink", row = 0 }
 ```
 
 - `col_start` / `col_end`: 0-based byte columns (inclusive start, exclusive end).
-- `url`: the target to open. Must not be empty.
+- `target`: the target to open. Must not be empty.
+- `kind?`: optional hint, `"url"` or `"path"`. When omitted, url-open auto-detects.
 - `hl_group?`: highlight group; defaults to the built-in `UrlOpenLink` group (`UrlOpenLinkActive` when it is the active link).
 - `row?`: 0-based row override; defaults to the row being parsed.
 - `priority?`: lower wins overlaps; overrides the parser's default priority, then defaults to `999`.
@@ -639,7 +640,8 @@ require("url-open").setup({
                 return {
                     col_start = match.col_start,
                     col_end   = match.col_end,
-                    url       = "https://jira.example.com/browse/" .. match.value,
+                    target    = "https://jira.example.com/browse/" .. match.value,
+                    kind      = "url",
                 }
             end,
         },
@@ -679,7 +681,8 @@ return {
         return {
             col_start = match.col_start,
             col_end   = match.col_end,
-            url       = "https://jira.example.com/browse/" .. match.value,
+            target    = "https://jira.example.com/browse/" .. match.value,
+            kind      = "url",
         }
     end,
 }
@@ -751,7 +754,7 @@ require("url-open").setup({
             -- reject links whose target does not exist, so a lower-ranked
             -- candidate can take over the same range
             verify_on_conflict = function(_, link, bufnr)
-                return vim.fn.filereadable(link.url) == 1
+                return vim.fn.filereadable(link.target) == 1
             end,
         },
     },

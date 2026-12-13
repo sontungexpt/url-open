@@ -24,36 +24,37 @@ function M.open_url_under_cursor()
 
     local win = api.nvim_get_current_win()
     local bufnr = api.nvim_win_get_buf(win)
-    local url
+    local target, kind
 
     if api.nvim_buf_is_loaded(bufnr) and not Config.is_excluded(bufnr) then
         local pos = api.nvim_win_get_cursor(win)
         local link = Scanner.link_at(bufnr, pos[1] - 1, pos[2])
-        url = link and link.url
+        target = link and link.target
+        kind = link and link.kind
     end
 
-    if not url then
+    if not target then
         Notifier.warn("No Link found")
         return
     end
 
     local cmd = config.cmd
-    local opts = { cmd = cmd, raw_cmd = false }
+    local opts = { cmd = cmd, raw_cmd = false, kind = kind }
     if type(cmd) == "function" then
-        opts.cmd, opts.raw_cmd = cmd(url)
+        opts.cmd, opts.raw_cmd = cmd(target)
     end
 
     local confirm = config.confirm
     if not confirm or confirm.enabled == false then
-        require("url-open.opener.system").open(url, opts, function(ok, msg)
+        require("url-open.opener.system").open(target, opts, function(ok, msg)
             if ok then
-                Notifier.info("Opened: " .. url)
+                Notifier.info("Opened: " .. target)
             else
                 Notifier.error(msg)
             end
         end)
     else
-        require("url-open.opener.confirm").open(url, opts, function(status, msg)
+        require("url-open.opener.confirm").open(target, opts, function(status, msg)
             if status == "ok" then
                 Notifier.info(msg)
             elseif status == "error" then

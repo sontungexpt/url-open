@@ -19,7 +19,8 @@ return {
 		return {
 			col_start = match.col_start + 1,
 			col_end = match.col_end - 1,
-			url = dependency_url.artifact(group, artifact),
+			target = dependency_url.artifact(group, artifact),
+			kind = "url",
 		}
 	end,
 }

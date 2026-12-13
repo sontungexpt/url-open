@@ -264,7 +264,7 @@ local function update_active(force)
     if can_reuse and previous and link
         and previous.col_start == link.col_start
         and previous.col_end == link.col_end
-        and previous.url == link.url
+        and previous.target == link.target
     then
         cursor.win, cursor.link = win, link
         return
