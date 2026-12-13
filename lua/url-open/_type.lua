@@ -52,11 +52,13 @@
 ---@field active boolean draw the link the cursor would open
 
 ---@alias url-open.Config.Confirm.SplitDirection "left"|"right"|"above"|"below"
+---@alias url-open.Config.Confirm.Behavior "ask"|"trust_safe"|"safe_only"
 
 ---@class url-open.Config.Confirm
 ---@field enabled boolean Show confirmation/safety UI before opening.
 ---@field split? url-open.Config.Confirm.SplitDirection Where Neovim views open; defaults to right.
 ---@field default_yes? boolean Preselect Yes when true, or No when false.
+---@field mode? url-open.Config.Confirm.Behavior Confirmation behavior: "ask" prompts as needed; "trust_safe" skips prompts for safe targets; "safe_only" skips prompts and allows only safe actions.
 
 ---@class url-open.Config
 ---@field exact_cursor_match boolean true: pick a link only when the cursor is on it; false: fall back to the nearest link to the right, then the last one on the row
@@ -71,7 +73,7 @@
 ---@field exact_cursor_match? boolean see `url-open.Config`
 ---@field native_mapping? boolean see `url-open.Config`
 ---@field cmd? string[]|fun(path: string): (string[]|nil, boolean?) see `url-open.Config`
----@field confirm? url-open.Config.Confirm|{ enabled?: boolean, split?: url-open.Config.Confirm.SplitDirection, default_yes?: boolean } confirm overrides
+---@field confirm? url-open.Config.Confirm|{ enabled?: boolean, split?: url-open.Config.Confirm.SplitDirection, default_yes?: boolean, mode?: url-open.Config.Confirm.Behavior } confirm overrides
 ---@field highlight? { link?: boolean, active?: boolean } highlight overrides
 ---@field excluded?  url-open.Config.Excluded buffers to skip
 ---@field parsers?   table<string, url-open.ParserSpec|false> parser overrides; `false` disables one

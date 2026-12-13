@@ -28,6 +28,8 @@ local config = {
         enabled = true,
         split = "right",
         default_yes = false,
+        ---@type "ask"|"trust_safe"|"safe_only"
+        mode = "ask",
     },
 
     highlight = {
@@ -182,7 +184,7 @@ local function merge(base, user)
     if base_type ~= type(user) then return user end
     if base_type ~= "table" then return user end
 
-    if islist(base) or islist(user) then return user end
+    if islist(base) and islist(user) then return user end
 
     for key, value in pairs(user) do
         base[key] = merge(base[key], value)

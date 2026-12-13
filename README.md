@@ -83,14 +83,16 @@ require("url-open").setup({
     -- function(target): returns argv; return `true` as 2nd value to use argv as-is (no append).
     -- nil: use the OS default.
     cmd = nil,
-    -- cmd = { "xdg-open" }                          -- -> { "xdg-open", target }
+    -- cmd = { "xdg-open" }  -- -> { "xdg-open", target }
     -- cmd = function(target) return { "xdg-open", target }, true end
 
-    -- Confirmation/safety prompt.
+    -- Confirmation before opening.
     confirm = {
-        enabled = true,      -- false skips confirmation/safety checks and opens directly
-        split = "right",     -- "left", "right", "above", or "below" (Neovim view)
-        default_yes = false, -- true preselects Yes; false preselects No
+        enabled = true,      -- true: check and ask before opening (recommended)
+                             -- false: open directly with your OS/default app
+        split = "right",     -- where a file opens in Neovim: "left" | "right" | "above" | "below"
+        default_yes = false, -- Enter chooses No by default; set true to choose Yes
+        mode = "ask",        -- "ask" | "trust_safe" | "safe_only"
     },
 
     -- Highlight groups. Defined lazily with `default = true`, so your
@@ -314,23 +316,56 @@ For manual parser fixtures and expected valid/invalid matches, see
 
 ## Opening and safety
 
-**Recommended (default):** keep confirmation enabled (`confirm.enabled = true`).
-Before opening a URL or path, `url-open` asks for confirmation and applies
-safety checks. For normal targets, press `y` to continue or `n` to cancel.
-Enter uses `confirm.default_yes`, which defaults to `false`; set it to `true`
-to make **Yes** the preselected choice.
+**Recommended (default):** keep `confirm.enabled = true`.
 
-Only disable confirmation if you trust your targets and want direct opens:
+### What happens when opening
+
+#### `confirm.enabled = true` (default, recommended)
+
+Before opening, url-open checks the target and shows a small confirmation when needed.
+
+- Safe links/files can be opened normally.
+- Text files can open in Neovim (useful when you don't want your OS to open them in another app).
+- Risky files can be opened in Neovim instead of being sent to your OS app.
+- Suspicious links/targets can be blocked from opening.
+
+Keys in the prompt: `y` = Yes, `n` = No, `Enter` = default choice (`No` by default; set `default_yes = true` to make it `Yes`).
+
+`confirm.mode` controls when the prompt appears:
+
+- `"ask"` (default): ask before opening.
+- `"trust_safe"`: don't ask for safe targets; ask for risky/blocked targets.
 
 ```lua
 require("url-open").setup({
-    confirm = { enabled = false }, -- skips confirmation/safety checks
+    confirm = { mode = "trust_safe" },
 })
 ```
 
-When disabled, targets are opened directly with the system command (async, via
-`vim.system`) and command errors are reported, but without confirmation or
-safety review.
+- `"safe_only"`: never ask. Open safe targets automatically; risky files open in Neovim; unsafe links/targets are not opened.
+
+```lua
+require("url-open").setup({
+    confirm = { mode = "safe_only" },
+})
+```
+
+> **Note:** Safety detection is best-effort and may miss or misclassify a target
+> (for example unknown formats, disguised extensions, or active content outside
+> scanned bounds). For untrusted links/files, keep `mode = "ask"`.
+
+#### `confirm.enabled = false`
+
+url-open skips the confirmation and safety check, and sends the target directly to your OS/default app.
+
+```lua
+require("url-open").setup({
+    confirm = { enabled = false },
+})
+```
+
+Use this only if you trust the targets. Unlike `safe_only`, this mode does not
+redirect risky files to Neovim.
 
 To use a custom opener command, set `cmd`. It can be:
 

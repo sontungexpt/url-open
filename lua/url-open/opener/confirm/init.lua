@@ -71,6 +71,7 @@ local BLOCKED_SCHEMES = set([[
 	search-ms ms-search ms-officecmd ms-appinstaller ms-cxh ms-cxh-full
 ]])
 
+-- Magic-byte signatures used for content classification.
 local SHELL_LINK_SIGNATURE = "\076\000\000\000\001\024\002\000\000\000\000\000\192\000\000\000\000\000\000\070"
 local EXECUTABLE_SIGNATURES = {
     "MZ", "\127ELF",
@@ -81,7 +82,7 @@ local EXECUTABLE_SIGNATURES = {
     "\000asm",
 }
 local ACTIVE_CONTENT_SIGNATURES = {
-    "%PDF-", "%!PS", "\208\207\017\224\161\177\026\225",
+    "\208\207\017\224\161\177\026\225", -- OLE2/CFB (legacy Office, MSI, etc.)
     SHELL_LINK_SIGNATURE, "FWS", "CWS", "ZWS",
 }
 local BINARY_SIGNATURES = {
@@ -92,23 +93,26 @@ local BINARY_SIGNATURES = {
     "OggS", "fLaC", "ID3", "MThd", "\255\251", "\255\250", "\255\243",
     "\255\242", "\255\241", "\255\249", "FWS", "CWS", "ZWS",
     SHELL_LINK_SIGNATURE, "\000\000\001\186", "\000\000\001\179",
-    "%PDF-", "wOFF", "wOF2", "\208\207\017\224\161\177\026\225",
+    "wOFF", "wOF2", "\208\207\017\224\161\177\026\225",
 }
 local ACTIVE_MARKUP_TAGS = set([[
-	!doctype ?xml ?xml-stylesheet html head body svg script iframe object embed meta
+	!doctype !entity !element !attlist ?xml ?xml-stylesheet html head body svg script iframe object embed meta
 	xsl:stylesheet xsl:transform applet frame frameset link base form
 ]])
 
 local WINDOWS_PATHEXT = is_windows and set((uv.os_getenv("PATHEXT") or ""):gsub("[.;]", " "):lower()) or {}
 local WINDOWS_RESERVED_NAMES = set("CON PRN AUX NUL CONIN$ CONOUT$")
 
---- Sanitize untrusted values for UI/messages (keeps full text; strips control chars).
----@param value any
----@return string
+--- Sanitize untrusted text for UI/messages (prevents control/escape injection).
+---@param value any Value to stringify and sanitize.
+---@return string safe Printable text with control chars replaced.
 local function printable(value)
     return (tostring(value):gsub("%c", "?"))
 end
 
+--- Render control chars visibly for diagnostics (keeps tabs, escapes others).
+---@param line string Raw line text.
+---@return string safe Line safe for display.
 local function visible(line)
     line = line:gsub("\r$", "")
     return (line:gsub("%c", function(c)
@@ -116,6 +120,9 @@ local function visible(line)
     end))
 end
 
+-- Reject UNC/device/ADS/reserved Windows paths that should never be auto-opened.
+---@param path string Candidate filesystem path.
+---@return boolean blocked True when path is a Windows special/device/UNC/ADS/reserved name.
 local function is_windows_special_path(path)
     if path:sub(1, 2) == "\\\\" or path:sub(1, 4) == "\\??\\" or path:sub(1, 8):lower() == "\\device\\" or path:find("^//[^/]+") then
         return true
@@ -135,6 +142,9 @@ local function is_windows_special_path(path)
     return false
 end
 
+--- Return normalized lowercase file extension (Windows trailing dot/space trimmed).
+---@param path string File path or name.
+---@return string|nil ext Lowercase extension, or nil when absent.
 local function extension(path)
     local name = fs.basename(path) or path
     if is_windows then name = name:gsub("[%s.]+$", "") end
@@ -142,6 +152,10 @@ local function extension(path)
     return ext and ext:lower() or nil
 end
 
+-- Open a file for inspection only (no symlink follow / no FIFO block on Unix when available).
+---@param path string Absolute/normalized file path.
+---@return integer|nil fd Read-only file descriptor.
+---@return string|nil err Error message when open fails.
 local function open_readonly(path)
     if is_windows then return uv.fs_open(path, "r", 0) end
     local c = uv.constants or {}
@@ -152,9 +166,16 @@ local function open_readonly(path)
     return uv.fs_open(path, flags, 0)
 end
 
+--- Read up to `limit` bytes from a regular file descriptor.
+---@param path string File path to inspect.
+---@param limit integer Maximum bytes to read.
+---@return string|nil data File prefix/content.
+---@return uv.fs_stat.result|nil stat fstat result for the opened file.
+---@return string|nil err Error message when inspection fails.
 local function read_file(path, limit)
     local fd, err = open_readonly(path)
     if not fd then return nil, nil, err end
+    ---@cast fd integer
     local stat = uv.fs_fstat(fd)
     if not stat then
         uv.fs_close(fd)
@@ -167,30 +188,35 @@ local function read_file(path, limit)
     local data = uv.fs_read(fd, limit, 0)
     uv.fs_close(fd)
     if data == nil then return nil, stat, "cannot read file" end
+    ---@cast data string
     return data, stat
 end
 
+-- Capture identity/mtime metadata for TOCTOU revalidation.
+---@param stat uv.fs_stat.result|table Stat-like table.
+---@return url-open.confirm.FileSnapshot snapshot Stable identity snapshot.
 local function file_snapshot(stat)
-    local mtime, ctime = stat.mtime, stat.ctime
-    local function t(v, k) return type(v) == "table" and v[k] or nil end
+    local mtime, ctime = stat.mtime or {}, stat.ctime or {}
     return {
-        dev = stat.dev,
-        ino = stat.ino,
-        size = stat.size,
-        mode = stat.mode,
-        mtime_sec = t(mtime, "sec"),
-        mtime_nsec = t(mtime, "nsec"),
-        ctime_sec = t(ctime, "sec"),
-        ctime_nsec = t(ctime, "nsec"),
+        dev = stat.dev, ino = stat.ino, size = stat.size, mode = stat.mode,
+        mtime_sec = mtime.sec, mtime_nsec = mtime.nsec,
+        ctime_sec = ctime.sec, ctime_nsec = ctime.nsec,
     }
 end
 
+--- Check whether two snapshots refer to different file state/content identity.
+---@param a url-open.confirm.FileSnapshot Previous snapshot.
+---@param b url-open.confirm.FileSnapshot Current snapshot.
+---@return boolean changed True when any identity-relevant field changed.
 local function file_snapshot_changed(a, b)
     return a.dev ~= b.dev or a.ino ~= b.ino or a.size ~= b.size or a.mode ~= b.mode
         or a.mtime_sec ~= b.mtime_sec or a.mtime_nsec ~= b.mtime_nsec
         or a.ctime_sec ~= b.ctime_sec or a.ctime_nsec ~= b.ctime_nsec
 end
 
+--- Normalize common BOM/UTF-16 heads to an ASCII-ish prefix for signature checks.
+---@param data string Raw bytes.
+---@return string head Normalized text/bytes prefix.
 local function ascii_head(data)
     if data:sub(1, 3) == "\239\187\191" then return data:sub(4) end
     if data:sub(1, 4) == "\255\254\000\000" or data:sub(1, 4) == "\000\000\254\255" then return (data:sub(5):gsub("\0", "")) end
@@ -198,6 +224,9 @@ local function ascii_head(data)
     return data
 end
 
+-- Detect executable/script signatures (shebangs incl. NUL-padded UTF-16 forms, binaries).
+---@param data string Raw file bytes.
+---@return boolean executable True when content looks executable.
 local function has_executable_signature(data)
     local head = ascii_head(data)
     if head:sub(1, 8) == "#\000\000\000!\000\000\000" or head:sub(1, 8) == "\000\000\000#\000\000\000!"
@@ -211,48 +240,111 @@ local function has_executable_signature(data)
     return false
 end
 
-local function has_active_markup(data)
-    local sample = ascii_head(data:sub(1, 65536))
-    if not sample:find("<", 1, true) then return false end
-    for tag in sample:lower():gmatch("<([!?%a][%w:?!%-]*)[%s/>?]") do
-        if ACTIVE_MARKUP_TAGS[tag] then return true end
+local DEEP_SCAN_BYTES = 8 * 1024 * 1024
+local DANGEROUS_EMBEDDED_MARKERS = { "vbaProject.bin", "vbaProjectSignature.bin", "word/vbaProject.bin", "xl/vbaProject.bin", "ppt/vbaProject.bin" }
+
+--- Check text for active markup tags.
+---@param text string Text/buffer to scan.
+---@return boolean active
+local function has_active_markup_text(text)
+    if not text:find("<", 1, true) then return false end
+    for tag in text:gmatch("<([!?%a][%w:?!%-]*)[%s/>?]") do
+        if ACTIVE_MARKUP_TAGS[tag:lower()] then return true end
     end
     return false
 end
 
+--- Check bytes for dangerous embedded macro markers (zip/OOXML containers).
+---@param data string Raw bytes.
+---@return boolean found
+local function has_dangerous_embedded_marker(data)
+    for _, marker in ipairs(DANGEROUS_EMBEDDED_MARKERS) do
+        if data:find(marker, 1, true) then return true end
+    end
+    return false
+end
+
+-- Detect active HTML/XML/SVG markup tags that can execute or trigger actions.
+---@param data string Raw file bytes (already capped by caller).
+---@return boolean active True when active markup is found.
+local function has_active_markup(data)
+    return has_active_markup_text(ascii_head(data))
+end
+
+--- Stream-scan a file for active markup / embedded macro markers beyond the initial prefix.
+---@param path string File path.
+---@param head string Already-read prefix.
+---@param size? number Known file size.
+---@return boolean active
+local function has_deep_active_content(path, head, size)
+    local total = type(size) == "number" and size or #head
+    if #head >= total or #head >= DEEP_SCAN_BYTES then return false end
+
+    local fd = open_readonly(path)
+    if not fd then return false end
+    ---@cast fd integer
+    local offset, tail, limit = #head, head:sub(-512), math.min(total, DEEP_SCAN_BYTES)
+    while offset < limit do
+        local chunk = uv.fs_read(fd, math.min(65536, limit - offset), offset)
+        if not chunk or chunk == "" then break end
+        local window = tail .. chunk
+        if has_dangerous_embedded_marker(window) or has_active_markup_text(ascii_head(window)) then
+            uv.fs_close(fd)
+            return true
+        end
+        offset = offset + #chunk
+        tail = window:sub(-512)
+    end
+    uv.fs_close(fd)
+    return false
+end
+
+--- Read a little-endian uint32.
+---@param data string Raw bytes.
+---@param offset integer 1-based byte offset.
+---@return integer|nil value Decoded integer, or nil when out of bounds.
 local function uint32_le(data, offset)
-    if #data < offset + 3 then return nil end
     local b1, b2, b3, b4 = data:byte(offset, offset + 3)
+    if not b4 then return nil end
     return b1 + b2 * 256 + b3 * 65536 + b4 * 16777216
 end
 
+--- Validate BMP header structure.
+---@param data string Raw file bytes.
+---@return boolean valid True when bytes look like a BMP.
 local function is_bmp(data)
     if data:sub(1, 2) ~= "BM" or #data < 26 then return false end
     local file_size = uint32_le(data, 3)
     local pixel_offset = uint32_le(data, 11)
     local dib_size = uint32_le(data, 15)
     local valid_dib = dib_size == 12 or dib_size == 40 or dib_size == 52 or dib_size == 56 or dib_size == 64 or
-    dib_size == 108 or dib_size == 124
+        dib_size == 108 or dib_size == 124
     if not valid_dib then return false end
     local header_end = 14 + dib_size
     return file_size ~= nil and pixel_offset ~= nil and file_size >= header_end and pixel_offset >= header_end and
-    pixel_offset <= file_size
+        pixel_offset <= file_size
 end
 
+--- Validate RIFF/RIFF-based container header.
+---@param data string Raw file bytes.
+---@return boolean valid True when bytes look like a known RIFF form.
 local function is_riff(data)
     if data:sub(1, 4) ~= "RIFF" and data:sub(1, 4) ~= "RIFX" then return false end
     local form = data:sub(9, 12)
     return form == "WEBP" or form == "WAVE" or form == "AVI " or form == "AIFF" or form == "AIFC" or form == "RMID" or
-    form == "ACON"
+        form == "ACON"
 end
 
+-- Heuristic binary detection (keeps UTF-16 BOM text as non-binary).
+---@param data string Raw file bytes.
+---@return boolean binary True when content should be treated as binary.
 local function is_binary(data)
     local bom4, bom2 = data:sub(1, 4), data:sub(1, 2)
     if bom4 == "\255\254\000\000" or bom4 == "\000\000\254\255" or bom2 == "\255\254" or bom2 == "\254\255" then
         return false
     end
     if is_bmp(data) or is_riff(data) then return true end
-    if data:sub(1, 1024):find("%PDF-", 1, true) then return true end
+    if data:sub(1, 1024):find("%PDF-", 1, true) then return true end -- PDF header may be offset
     for _, sig in ipairs(EXECUTABLE_SIGNATURES) do
         if data:sub(1, #sig) == sig then return true end
     end
@@ -264,21 +356,38 @@ local function is_binary(data)
     return (#data < 256 and controls > 0) or controls > #data * 0.01
 end
 
+-- Classify risky file content/extension; ordered from strongest signal to fallback.
+---@param path string Local file path.
+---@param stat uv.fs_stat.result|table File stat for mode/metadata checks.
+---@param head string Inspected file prefix bytes.
+---@return string|nil reason User-facing risk reason, or nil when no risk found.
 local function unsafe_reason(path, stat, head)
     local ext = extension(path)
     if has_executable_signature(head) then return "This file appears to be an executable or script." end
     local preamble = head:sub(1, 1024)
     for _, sig in ipairs(ACTIVE_CONTENT_SIGNATURES) do
-        if head:sub(1, #sig) == sig then return "This file format may contain active content." end
+        if preamble:sub(1, #sig) == sig then return "This file format may contain active content." end
     end
     if preamble:find("%PDF-", 1, true) then return "PDF files can contain active actions or embedded scripts." end
     if preamble:find("%!PS", 1, true) then return "PostScript files can contain executable instructions." end
-    if preamble:find("<", 1, true) and has_active_markup(head) then return
-        "This file appears to contain active web or XML content." end
-    if not is_windows and type(stat.mode) == "number" and band(stat.mode, EXECUTE_PERMISSION_BITS) ~= 0 then
-        if head:sub(1, 2) == "#!" or has_executable_signature(head) or is_binary(head) then
-            return "This file is marked as executable."
+    if has_dangerous_embedded_marker(head) then
+        return "This file appears to contain embedded macro content."
+    end
+    if has_active_markup(head) then
+        return "This file appears to contain active web or XML content."
+    end
+    -- Deep scan (bounded) for active markup/macros missed by prefix inspection.
+    if type(stat.size) == "number" and stat.size > #head and #head < DEEP_SCAN_BYTES then
+        local likely_markup = head:find("<", 1, true) or ext == "html" or ext == "htm" or ext == "svg" or ext == "xml"
+            or ext == "xhtml" or ext == "shtml" or ext == "xht" or ext == "svgz" or ext == "xsl" or ext == "xslt"
+            or ext == "mhtml" or ext == "mht"
+        local likely_container = preamble:sub(1, 4) == "PK\003\004" or preamble:sub(1, 4) == "PK\005\006" or preamble:sub(1, 4) == "PK\007\008"
+        if (likely_markup or likely_container or not is_binary(head)) and has_deep_active_content(path, head, stat.size) then
+            return "This file appears to contain active web, XML, or embedded macro content."
         end
+    end
+    if not is_windows and type(stat.mode) == "number" and band(stat.mode, EXECUTE_PERMISSION_BITS) ~= 0 and is_binary(head) then
+        return "This file is marked as executable."
     end
     if ext then
         if EXECUTABLE_EXTENSIONS[ext] or WINDOWS_PATHEXT[ext] then
@@ -290,12 +399,20 @@ local function unsafe_reason(path, stat, head)
     end
 end
 
+--- Build a blocked plan.
+---@param text string Display/context text.
+---@param reason string User-facing block reason.
+---@param extra? table<string, any> Extra plan fields (target/source_kind/etc).
+---@return url-open.confirm.BlockedPlan plan
 local function blocked_plan(text, reason, extra)
     local plan = { action = "blocked", text = text, reason = reason }
     if extra then for k, v in pairs(extra) do plan[k] = v end end
     return plan
 end
 
+--- Validate IPv4 literal (strict decimal octets, no leading-zero tricks).
+---@param addr string Host string.
+---@return boolean valid
 local function valid_ipv4(addr)
     if not addr:find("^%d+%.%d+%.%d+%.%d+$") then return false end
     for octet in addr:gmatch("[^.]+") do
@@ -305,6 +422,9 @@ local function valid_ipv4(addr)
     return true
 end
 
+--- Validate IPv6 literal (including embedded IPv4 tail).
+---@param addr string Host string (without brackets).
+---@return boolean valid
 local function valid_ipv6(addr)
     if addr == "" or addr:find("[^%x:%.]") or addr:find(":::", 1, true) then return false end
     if addr:sub(1, 1) == ":" and addr:sub(1, 2) ~= "::" then return false end
@@ -330,11 +450,12 @@ end
 ---@return boolean
 local function valid_host(host)
     if not host or host == "" or host:find("[%s%c/%?#\\@]") then return false end
-    if host:find(":", 1, true) then return valid_ipv6(host) end -- vim.uri.parse returns decoded IPv6 without brackets
+    if host:find(":", 1, true) then return valid_ipv6(host) end -- decoded IPv6 (no brackets)
     if host:find([=[[%z\1-\31%%<>\"'`{}|^\\]]=]) or host:find("%.%.") then return false end
     local no_dot = host:gsub("%.$", "")
     if no_dot == "" or #no_dot > 253 or no_dot:sub(1, 1) == "." then return false end
     local final = no_dot:match("([^.]+)$")
+    -- Reject numeric/hex-looking final labels unless the whole host is a valid IPv4.
     if final and (final:find("^%d+$") or final:find("^0[xX]%x*$")) and not valid_ipv4(no_dot) then return false end
     for label in no_dot:gmatch("[^.]+") do
         if #label > 63 or label:find("^%-") or label:find("%-$") or label:find("[^%a%d%-\128-\255]") then return false end
@@ -348,15 +469,17 @@ end
 ---@return url-open.confirm.Plan
 local function plan_url(url, scheme)
     if BLOCKED_SCHEMES[scheme] then
-        return blocked_plan(url, "This link can carry code or privileged actions.", { target = url, source_kind = "url", unsafe = true })
+        return blocked_plan(url, "This link can carry code or privileged actions.",
+            { target = url, source_kind = "url", unsafe = true })
     end
 
     local parsed = vim.uri.parse(url)
     if not parsed then return blocked_plan(url, "This link is malformed.", { target = url, source_kind = "url" }) end
+    ---@cast parsed {scheme?:string, host?:string, port?:string, user?:string, password?:string, path?:string}
 
     local host = parsed.host
     local needs_host = scheme == "http" or scheme == "https" or scheme == "ftp" or scheme == "ftps"
-    if ((needs_host) or (host and host ~= "")) and not valid_host(host) then
+    if (needs_host or (host and host ~= "")) and not valid_host(host) then
         return blocked_plan(url, "This link does not have a valid host.", { target = url, source_kind = "url" })
     end
 
@@ -370,7 +493,8 @@ local function plan_url(url, scheme)
     if host_display then
         lines[#lines + 1] = "Host: " .. printable(host_display)
         if parsed.user or parsed.password then
-            lines[#lines + 1] = "The address has extra text before the host. Check that it points to the site you expect."
+            lines[#lines + 1] =
+            "The address has extra text before the host. Check that it points to the site you expect."
         end
         if host:find("[\128-\255]") or host:lower():find("xn--", 1, true) then
             lines[#lines + 1] = "The host uses non-ASCII or punycode characters. Make sure it is the site you expect."
@@ -408,6 +532,7 @@ local function file_url_to_path(url)
     if type(uri) ~= "table" or uri.scheme ~= "file" then
         return nil, "This file link is malformed."
     end
+    ---@cast uri {scheme:string, host?:string, path?:string, user?:string, password?:string}
     local host = uri.host or ""
     if host ~= "" and host:lower() ~= "localhost" then
         return nil, "Links to files on other computers are not supported."
@@ -419,17 +544,16 @@ local function file_url_to_path(url)
     if path == "" or path:sub(1, 1) ~= "/" then
         return nil, "This file link does not point to an absolute path."
     end
-    local percent = path:find("%", 1, true)
-    while percent do
-        local esc = path:sub(percent + 1, percent + 2)
+    -- Reject malformed/unsafe percent-escapes before handing off to uri_to_fname.
+    for pos in path:gmatch("()%%") do
+        local esc = path:sub(pos + 1, pos + 2)
         if #esc ~= 2 or not esc:find("^%x%x$") then
             return nil, "This file link contains invalid percent-encoding."
         end
         local byte = tonumber(esc, 16)
-        if not byte or byte == 0 or byte == 0x2F or byte == 0x5C then
+        if byte == 0 or byte == 0x2F or byte == 0x5C then
             return nil, "This file link contains an unsafe encoded path character."
         end
-        percent = path:find("%", percent + 3, true)
     end
     local ok, filename = pcall(uri_to_fname, uri)
     if not ok or type(filename) ~= "string" then
@@ -446,6 +570,9 @@ end
 
 local plan_path
 
+--- Build an OS-open plan with a confirmation prompt.
+---@param opts {target:string,title:string,question:string,source_kind:"url"|"file"|"directory",fallback?:(fun():url-open.confirm.Plan),identity?:url-open.confirm.FileSnapshot,fingerprint?:string,binary?:boolean,unsafe?:boolean,revalidate?:(fun():url-open.confirm.Plan)}
+---@return url-open.confirm.SystemPlan plan
 local function os_plan(opts)
     local shown = printable(opts.target)
     return {
@@ -467,6 +594,13 @@ local function os_plan(opts)
     }
 end
 
+--- Attach file plan metadata.
+---@generic T: url-open.confirm.Plan
+---@param plan T Plan to mutate.
+---@param path string Resolved file path.
+---@param identity? url-open.confirm.FileSnapshot File identity snapshot.
+---@param fingerprint? string Content fingerprint.
+---@return T plan The same plan object.
 local function as_file_plan(plan, path, identity, fingerprint)
     plan.target = plan.target or path
     plan.source_kind = "file"
@@ -475,6 +609,10 @@ local function as_file_plan(plan, path, identity, fingerprint)
     return plan
 end
 
+--- Build a plan for opening a directory/bundle in the file manager.
+---@param dir string Resolved directory path.
+---@param stat uv.fs_stat.result|table Directory stat.
+---@return url-open.confirm.SystemPlan plan
 local function plan_directory(dir, stat)
     local ext = extension(dir)
     local is_bundle = (ext and BUNDLE_DIRECTORY_EXTENSIONS[ext]) or (is_windows and dir:find("%.[%w%-]+%b{}$") ~= nil)
@@ -491,83 +629,73 @@ local function plan_directory(dir, stat)
     })
 end
 
+--- Build a Neovim-view plan.
+---@param opts {target:string,size?:number,reason?:string,unsafe?:boolean,binary?:boolean}
+---@return url-open.confirm.BufferPlan plan
 local function view_plan(opts)
-    return { action = "view", target = opts.target, size = opts.size, reason = opts.reason, unsafe = opts.unsafe, binary =
-    opts.binary }
+    return { action = "view", target = opts.target, size = opts.size, reason = opts.reason, unsafe = opts.unsafe, binary = opts.binary }
 end
 
+--- Inspect a regular file and classify it as safe view, binary OS open, or risky view.
+---@param path string Resolved file path.
+---@param stat uv.fs_stat.result|table Initial stat result.
+---@return url-open.confirm.Plan plan
 local function plan_file(path, stat)
     local head, opened_stat = read_file(path, TEXT_INSPECTION_BYTES)
     if not head or not opened_stat then
         return as_file_plan(view_plan({
-            target = path,
-            size = stat.size,
-            unsafe = true,
-            binary = true,
+            target = path, size = stat.size, unsafe = true, binary = true,
             reason = "url-open could not safely inspect this file. It may be executable or contain active content.",
         }), path, file_snapshot(stat))
     end
+
+    ---@cast head string
+    ---@cast opened_stat uv.fs_stat.result
 
     local fingerprint = vim.fn.sha256(head)
     local binary = is_binary(head)
     if stat.dev and stat.ino and opened_stat.dev and opened_stat.ino and (stat.dev ~= opened_stat.dev or stat.ino ~= opened_stat.ino) then
         return as_file_plan(view_plan({
-            target = path,
-            size = opened_stat.size,
-            unsafe = true,
-            binary = binary,
+            target = path, size = opened_stat.size, unsafe = true, binary = binary,
             reason = "This file changed while it was being checked.",
         }), path, file_snapshot(opened_stat), fingerprint)
     end
 
-    stat = opened_stat
-    local identity = file_snapshot(stat)
-    local reason = unsafe_reason(path, stat, head)
+    local identity = file_snapshot(opened_stat)
+    local reason = unsafe_reason(path, opened_stat, head)
     if reason then
-        return as_file_plan(
-        view_plan({ target = path, size = stat.size, reason = reason, unsafe = true, binary = binary }), path, identity,
-            fingerprint)
+        return as_file_plan(view_plan({ target = path, size = opened_stat.size, reason = reason, unsafe = true, binary = binary }), path, identity, fingerprint)
     end
-
     if binary then
         return os_plan({
-            target = path,
-            title = "OPEN FILE",
-            question = "Open this binary file with its default application?",
-            source_kind = "file",
-            identity = identity,
-            fingerprint = fingerprint,
-            binary = true,
+            target = path, title = "OPEN FILE", question = "Open this binary file with its default application?",
+            source_kind = "file", identity = identity, fingerprint = fingerprint, binary = true,
             fallback = function()
                 local msg = "No application is available to open this binary file."
-                local fallback = blocked_plan(msg, msg)
-                fallback = as_file_plan(fallback, path, identity, fingerprint)
-                fallback.revalidate = function() return plan_path(path) end
-                return fallback
+                local fb = as_file_plan(blocked_plan(msg, msg), path, identity, fingerprint)
+                fb.revalidate = function() return plan_path(path) end
+                return fb
             end,
         })
     end
-
-    return as_file_plan(view_plan({
-        target = path,
-        size = stat.size,
-        reason = "Text file detected.",
-        unsafe = false,
-        binary = false,
-    }), path, identity, fingerprint)
+    return as_file_plan(view_plan({ target = path, size = opened_stat.size, reason = "Text file detected.", unsafe = false, binary = false }), path, identity, fingerprint)
 end
 
+--- Map filesystem access errors to a blocked plan.
+---@param target string Target path.
+---@param err any Original error/message.
+---@return url-open.confirm.BlockedPlan plan
 local function access_error_plan(target, err)
     local text = tostring(err or "")
-    if text:find("ENOENT", 1, true) or text:find("ENOTDIR", 1, true)
-        or text:find("no such file or directory", 1, true) or text:find("not a directory", 1, true) then
-        return blocked_plan(target, "This path does not exist: " .. printable(target), { target = target })
-    end
-    return blocked_plan(target,
-        "url-open could not access this path. Check that it exists and that you have permission to read it.",
-        { target = target })
+    local missing = text:find("ENOENT", 1, true) or text:find("ENOTDIR", 1, true)
+        or text:find("no such file or directory", 1, true) or text:find("not a directory", 1, true)
+    local reason = missing and ("This path does not exist: " .. printable(target))
+        or "url-open could not access this path. Check that it exists and that you have permission to read it."
+    return blocked_plan(target, reason, { target = target })
 end
 
+---@param path string
+---@return url-open.confirm.Plan
 plan_path = function(path)
     if is_windows and is_windows_special_path(path) then
         return blocked_plan(path, "For safety, network and device paths are not opened.", { target = path })
@@ -575,14 +703,17 @@ plan_path = function(path)
     local normalized = fs.normalize(path)
     local real, real_err = uv.fs_realpath(normalized)
     if not real then return access_error_plan(normalized, real_err) end
+    ---@cast real string
     if real:find("%c") then
-        return blocked_plan(visible(real), "This path contains characters that cannot be safely displayed or opened.", { target = real })
+        return blocked_plan(visible(real), "This path contains characters that cannot be safely displayed or opened.",
+            { target = real })
     end
     if is_windows and is_windows_special_path(real) then
         return blocked_plan(visible(real), "For safety, network and device paths are not opened.", { target = real })
     end
     local stat, stat_err = uv.fs_stat(real)
     if not stat then return access_error_plan(real, stat_err) end
+    ---@cast stat uv.fs_stat.result
 
     local plan
     if stat.type == "directory" then
@@ -594,6 +725,7 @@ plan_path = function(path)
             "This is a special filesystem item, not a regular file, so its contents will not be opened.",
             { target = real })
     end
+    -- Re-resolve from the original input so revalidation catches target swaps.
     plan.revalidate = function() return plan_path(path) end
     return plan
 end
@@ -605,6 +737,7 @@ function M.plan(input)
     if type(input) ~= "string" then
         return blocked_plan("<" .. type(input) .. " input>", "Please provide a URL or file path.")
     end
+    ---@cast input string
     if input == "" then return blocked_plan("", "No URL or file path was provided.") end
     if #input > MAX_INPUT_LENGTH then
         return blocked_plan(input:sub(1, MAX_INPUT_LENGTH) .. "...",
@@ -644,11 +777,18 @@ function M.plan(input)
     return plan_url(input, scheme)
 end
 
-local function prompt_for_plan(plan, label, changed)
-    local prefix = changed and "This target changed since you last reviewed it. Please check the updated details.\n\n" or ""
+--- Build confirmation prompt text for a plan.
+---@param plan url-open.confirm.Plan Plan to display.
+---@param label string Fallback display label.
+---@param changed boolean Whether target changed since last review.
+---@param default_yes boolean Whether Enter should default to Yes.
+---@return url-open.confirm.Prompt prompt
+local function prompt_for_plan(plan, label, changed, default_yes)
+    local prefix = changed and "This target changed since you last reviewed it. Please check the updated details.\n\n" or
+        ""
     if plan.action == "os" and plan.prompt then
         local p = plan.prompt
-        return { title = p.title, host = p.host, target = p.target, warning = p.warning, text = prefix .. p.text }
+        return { title = p.title, host = p.host, target = p.target, warning = p.warning, text = prefix .. p.text, default_yes = default_yes }
     end
 
     local target = printable(plan.target or label)
@@ -660,6 +800,7 @@ local function prompt_for_plan(plan, label, changed)
             text = prefix .. printable(plan.reason or "url-open could not verify this file.")
                 .. "\n\nTarget: " .. target .. "\n\nOpen this file in Neovim?",
             target = target,
+            default_yes = default_yes,
         }
     end
 
@@ -669,9 +810,13 @@ local function prompt_for_plan(plan, label, changed)
         text = prefix .. printable(plan.reason or plan.text or "url-open could not verify this target.")
             .. "\n\nTarget: " .. target .. "\n\nShow this information with url-open?",
         target = target,
+        default_yes = default_yes,
     }
 end
 
+-- Recompute a plan; fail closed if revalidation throws/returns invalid data.
+---@param plan url-open.confirm.Plan Previously approved plan.
+---@return url-open.confirm.Plan fresh Fresh plan (or blocked on error).
 local function revalidate_plan(plan)
     if not plan.revalidate then return plan end
     local ok, fresh = pcall(plan.revalidate)
@@ -679,6 +824,10 @@ local function revalidate_plan(plan)
     return blocked_plan(plan.target or "", "url-open could not verify this target again.")
 end
 
+-- Detect meaningful plan changes that require fresh confirmation.
+---@param before url-open.confirm.Plan Approved plan.
+---@param after url-open.confirm.Plan Revalidated plan.
+---@return boolean changed
 local function plan_changed(before, after)
     if before.action ~= after.action or before.source_kind ~= after.source_kind or before.target ~= after.target then return true end
     if before.fingerprint ~= after.fingerprint or before.unsafe ~= after.unsafe or before.binary ~= after.binary then return true end
@@ -687,15 +836,27 @@ local function plan_changed(before, after)
     return a ~= nil and b ~= nil and file_snapshot_changed(a, b)
 end
 
-local function warning_view_plan(plan, target)
-    return as_file_plan(view_plan({
+--- Convert a risky/blocked plan into a Neovim warning view plan.
+---@param plan url-open.confirm.Plan Source plan.
+---@param target string Target path to view.
+---@param preserve_meta? boolean Preserve identity/fingerprint/binary/revalidate from source.
+---@return url-open.confirm.BufferPlan plan
+local function warning_view_plan(plan, target, preserve_meta)
+    local view = as_file_plan(view_plan({
         target = target,
         reason = plan.reason or plan.text or "This target may be unsafe.",
         unsafe = true,
-        binary = false,
-    }), target)
+        binary = preserve_meta and plan.binary or false,
+    }), target, preserve_meta and plan.identity or nil, preserve_meta and plan.fingerprint or nil)
+    if preserve_meta then view.revalidate = plan.revalidate end
+    return view
 end
 
+--- Convert a blocked plan into an interactive warning plan.
+---@param plan url-open.confirm.Plan Blocked/risky plan.
+---@param input any Original user input.
+---@param label string Display fallback.
+---@return url-open.confirm.Plan plan Warning plan (OS prompt for URLs, view for paths).
 local function warning_plan(plan, input, label)
     local target = plan.target or (type(input) == "string" and input or label)
     local is_url = plan.source_kind == "url" or (type(target) == "string" and target:find("^%a[%w+%.%-]*:") ~= nil)
@@ -703,7 +864,8 @@ local function warning_plan(plan, input, label)
         return os_plan({
             target = target,
             title = "WARNING",
-            question = printable(plan.reason or plan.text or "This target may be unsafe.") .. "\n\nOpen this target anyway?",
+            question = printable(plan.reason or plan.text or "This target may be unsafe.") ..
+                "\n\nOpen this target anyway?",
             source_kind = "url",
             unsafe = true,
         })
@@ -711,12 +873,33 @@ local function warning_plan(plan, input, label)
     return warning_view_plan(plan, target)
 end
 
+--- Pick the plan to execute when confirmation is bypassed.
+--- Returns the plan to open, or `nil` plus a reason when there is no safe way
+--- to open the target.
+---@param plan url-open.confirm.Plan
+---@return url-open.confirm.Plan|nil
+---@return string|nil
+local function auto_plan(plan)
+    if plan.action == "blocked" then
+        return nil, printable(plan.reason or plan.text or "This target cannot be opened safely.")
+    end
+    -- Safe targets use their planned handler; risky files stay in Neovim.
+    if plan.unsafe ~= true or plan.action == "view" then return plan end
+    if plan.action == "os" and plan.source_kind == "file" then return warning_view_plan(plan, plan.target, true) end
+    return nil, printable(plan.reason or "This target cannot be opened safely.")
+end
+
+--- Build an explicit "open anyway in default app" plan for a risky file.
+---@param plan url-open.confirm.Plan Risky file plan.
+---@return url-open.confirm.SystemPlan plan
 local function unsafe_system_plan(plan)
-    local target = plan.target
+    local target = plan.target or ""
+    ---@cast target string
     return os_plan({
         target = target,
         title = "OPEN WITH DEFAULT APPLICATION",
-        question = printable(plan.reason or "This file may contain active content.") .. "\n\nOpen this file with the default application? (unsafe)",
+        question = printable(plan.reason or "This file may contain active content.") ..
+            "\n\nOpen this file with the default application? (unsafe)",
         source_kind = "file",
         identity = plan.identity,
         fingerprint = plan.fingerprint,
@@ -740,23 +923,31 @@ end
 ---@param opts? url-open.opener.SystemOpts
 ---@param on_done fun(ok: boolean, err: string|nil, result_plan: url-open.confirm.Plan|nil)
 local function execute(plan, opts, on_done)
+    local target = plan.target
+    if not target then
+        on_done(false, "Missing target.", nil)
+        return
+    end
+    ---@cast target string
+
     if plan.action == "os" then
-        local open_opts = opts or {}
-        open_opts.is_uri = plan.source_kind == "url"
-        require("url-open.opener.system").open(plan.target, open_opts, function(ok, result)
-            if ok then
-                on_done(true, nil, plan)
-            else
-                on_done(false, result, plan.fallback and plan.fallback() or nil)
-            end
+        require("url-open.opener.system").open(target, {
+            cmd = opts and opts.cmd,
+            raw_cmd = opts and opts.raw_cmd,
+            is_uri = plan.source_kind == "url",
+        }, function(ok, result)
+            if ok then on_done(true, nil, plan) else on_done(false, result, plan.fallback and plan.fallback() or nil) end
         end)
         return
     end
 
     if plan.action == "view" then
-        local data, stat = read_file(plan.target, TEXT_INSPECTION_BYTES)
+        -- Re-read and verify before opening to reduce TOCTOU risk.
+        local data, stat = read_file(target, TEXT_INSPECTION_BYTES)
         local binary = plan.binary == true
         if data and stat then
+            ---@cast data string
+            ---@cast stat uv.fs_stat.result
             if (plan.identity and file_snapshot_changed(plan.identity, file_snapshot(stat)))
                 or (plan.fingerprint and vim.fn.sha256(data) ~= plan.fingerprint) then
                 on_done(false, "This file changed after you confirmed. For safety, it was not opened.", nil)
@@ -764,7 +955,7 @@ local function execute(plan, opts, on_done)
             end
             binary = binary or is_binary(data)
         else
-            local current = uv.fs_stat(plan.target)
+            local current = uv.fs_stat(target)
             if not current or current.type ~= "file" then
                 on_done(false, "This item is no longer a regular file, so it was not opened.", nil)
                 return
@@ -774,10 +965,10 @@ local function execute(plan, opts, on_done)
                     "This file changed after you confirmed and could not be verified again. It was not opened.", nil)
                 return
             end
-            binary = true
+            binary = true -- unreadable => treat as binary/readonly
         end
 
-        require("url-open.opener.system").open(plan.target, {
+        require("url-open.opener.system").open(target, {
             is_uri = false,
             buffer = { split = config.confirm.split or "right", readonly = binary, binary = binary },
         }, function(ok, msg)
@@ -790,11 +981,15 @@ local function execute(plan, opts, on_done)
 end
 
 --- Validate + confirm + revalidate + execute a target.
----@param input any
----@param opts? url-open.opener.SystemOpts|url-open.confirm.DoneCallback
----@param on_done? url-open.confirm.DoneCallback
+---@overload fun(input: any, on_done: url-open.confirm.DoneCallback): nil
+---@param input any Raw target input.
+---@param opts? url-open.opener.SystemOpts Open options.
+---@param on_done? url-open.confirm.DoneCallback Completion callback.
+---@return nil
 function M.open(input, opts, on_done)
     if type(opts) == "function" then on_done, opts = opts, nil end
+    ---@cast opts url-open.opener.SystemOpts|nil
+    ---@cast on_done url-open.confirm.DoneCallback|nil
 
     local done = false
     local function finish(status, message)
@@ -819,16 +1014,38 @@ function M.open(input, opts, on_done)
         finish("error", "url-open could not safely check this target: " .. printable(plan))
         return
     end
+    ---@cast plan url-open.confirm.Plan
 
+    local confirm = config.confirm or {}
+    local mode = confirm.mode
+    local safe_only = mode == "safe_only"
+    local trust_safe = mode == "trust_safe"
+    local default_yes = confirm.default_yes == true
+    -- default "ask" (or any unknown value) falls back to interactive confirmation
     local label = printable(plan.target or (type(input) == "string" and input or ("<" .. type(input) .. " input>")))
-    if plan.action == "blocked" then
-        -- Never hard-block: warn and let user choose.
+    if plan.action == "blocked" and not safe_only then
+        -- Never hard-block in interactive mode: warn and let the user decide.
         plan = warning_plan(plan, input, label)
+    end
+
+    local function unblock_as_view(p, fallback_target)
+        if p.action ~= "blocked" then return p end
+        return warning_view_plan(p, p.target or fallback_target)
     end
 
     local run_approved
     local function confirm_plan(next_plan, retries, changed)
-        ask(prompt_for_plan(next_plan, label, changed), function(choice)
+        local bypass = safe_only or (trust_safe and next_plan.action ~= "blocked" and next_plan.unsafe ~= true)
+        if bypass then
+            local safe_plan, reason = auto_plan(next_plan)
+            if not safe_plan then
+                finish("error", reason)
+                return
+            end
+            run_approved(safe_plan, retries)
+            return
+        end
+        ask(prompt_for_plan(next_plan, label, changed, default_yes), function(choice)
             if choice == "os" then
                 run_approved(unsafe_system_plan(next_plan), retries)
             elseif choice == true then
@@ -840,10 +1057,7 @@ function M.open(input, opts, on_done)
     end
 
     run_approved = function(approved, retries)
-        local current = revalidate_plan(approved)
-        if current.action == "blocked" then
-            current = warning_view_plan(current, current.target or approved.target or label)
-        end
+        local current = unblock_as_view(revalidate_plan(approved), approved.target or label)
         if plan_changed(approved, current) then
             if retries >= MAX_REVALIDATION_RETRIES then
                 finish("error", "This target kept changing while you were reviewing it, so nothing was opened: " .. label)
@@ -856,10 +1070,7 @@ function M.open(input, opts, on_done)
         local open_opts = { cmd = opts and opts.cmd or config.cmd, raw_cmd = opts and opts.raw_cmd }
         execute(current, open_opts, function(opened, open_err, result_plan)
             if not opened and current.action == "view" and current.revalidate then
-                local fresh = revalidate_plan(current)
-                if fresh.action == "blocked" then
-                    fresh = warning_view_plan(fresh, fresh.target or current.target or label)
-                end
+                local fresh = unblock_as_view(revalidate_plan(current), current.target or label)
                 if plan_changed(current, fresh) then
                     if retries >= MAX_REVALIDATION_RETRIES then
                         finish("error",

@@ -1,16 +1,15 @@
 local vim = vim
 local Highlights = require("url-open.highlights")
 Highlights.ensure("confirm")
-local config = require("url-open.config").current
 local CONFIRM_NS = vim.api.nvim_create_namespace("url-open.confirm")
 
 --- @class url-open.opener.confirm.ui
 local M = {}
 
 -- User-facing action keys (single source of truth for keymaps/footer).
-M.KEY_YES = "y"
-M.KEY_NO = "n"
-M.KEY_DEFAULT_APP = "O"
+local KEY_YES = "y"
+local KEY_NO = "n"
+local KEY_DEFAULT_APP = "O"
 
 ---@param prompt url-open.confirm.Prompt
 ---@param on_choice fun(choice: boolean|string)
@@ -43,19 +42,31 @@ function M.open(prompt, on_choice)
     local row = max(0, floor((lines_total - cmdheight - height - 2) / 2))
     local col = max(0, floor((columns - width - 2) / 2))
     local warning = prompt.warning == true
-    local default_yes = config.confirm.default_yes == true
+    local default_yes = prompt.default_yes == true
 
     local buf = api.nvim_create_buf(false, true)
     api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+
     for i = 1, #body do
         local line, rendered = body[i], lines[i + 1]
         if line:sub(1, 9) == "Warning: " then
-            api.nvim_buf_set_extmark(buf, CONFIRM_NS, i, 2, { end_col = #rendered, hl_group = Highlights.CONFIRM_WARNING, priority = 120 })
+            api.nvim_buf_set_extmark(buf, CONFIRM_NS, i, 2, {
+                end_col = #rendered,
+                hl_group = Highlights.CONFIRM_WARNING,
+                priority = 120
+            })
         end
-        local value = (line:sub(1, 6) == "Host: " and prompt.host) or (line:sub(1, 8) == "Target: " and prompt.target) or nil
+        local value = (line:sub(1, 6) == "Host: " and prompt.host) or (line:sub(1, 8) == "Target: " and prompt.target) or
+            nil
         if value then
             local first, last = rendered:find(value, 1, true)
-            if first then api.nvim_buf_set_extmark(buf, CONFIRM_NS, i, first - 1, { end_col = last, hl_group = Highlights.CONFIRM_LINK, priority = 120 }) end
+            if first then
+                api.nvim_buf_set_extmark(buf, CONFIRM_NS, i, first - 1, {
+                    end_col = last,
+                    hl_group = Highlights.CONFIRM_LINK,
+                    priority = 120
+                })
+            end
         end
     end
     local bopt = vim.bo[buf]
@@ -63,20 +74,29 @@ function M.open(prompt, on_choice)
 
     local hl = Highlights.CONFIRM_FOOTER
     local footer = {
-        { (default_yes and ("[" .. M.KEY_YES .. "]") or M.KEY_YES) .. " Yes", hl },
-        { "  ", hl },
-        { ((not default_yes) and ("[" .. M.KEY_NO .. "]") or M.KEY_NO) .. " No", hl },
+        { (default_yes and ("[" .. KEY_YES .. "]") or KEY_YES) .. " Yes",    hl },
+        { "  ",                                                                  hl },
+        { ((not default_yes) and ("[" .. KEY_NO .. "]") or KEY_NO) .. " No", hl },
     }
     if prompt.allow_os_open then
         footer[4] = { "  ", hl }
-        footer[5] = { M.KEY_DEFAULT_APP .. " " .. (prompt.warning and "Default app (unsafe)" or "Default app"), hl }
+        footer[5] = { KEY_DEFAULT_APP .. " " .. (prompt.warning and "Default app (unsafe)" or "Default app"), hl }
     end
 
     local opened, win = pcall(api.nvim_open_win, buf, true, {
-        relative = "editor", row = row, col = col, width = width, height = height,
-        style = "minimal", border = "rounded", focusable = true, zindex = 60,
+        relative = "editor",
+        row = row,
+        col = col,
+        width = width,
+        height = height,
+        style = "minimal",
+        border = "rounded",
+        focusable = true,
+        zindex = 60,
         title = { { prompt.title or "CONFIRM ACTION", warning and Highlights.CONFIRM_TITLE_WARNING or Highlights.CONFIRM_TITLE } },
-        title_pos = "center", footer = footer, footer_pos = "center",
+        title_pos = "center",
+        footer = footer,
+        footer_pos = "center",
     })
     if not opened or win == 0 then
         if api.nvim_buf_is_valid(buf) then api.nvim_buf_delete(buf, { force = true }) end
@@ -85,32 +105,39 @@ function M.open(prompt, on_choice)
 
     local wopt = vim.wo[win]
     wopt.wrap, wopt.linebreak, wopt.breakindent = true, true, true
-    wopt.number, wopt.relativenumber, wopt.cursorline, wopt.spell, wopt.list, wopt.foldenable = false, false, false, false, false, false
+    wopt.number, wopt.relativenumber, wopt.cursorline, wopt.spell, wopt.list, wopt.foldenable = false, false, false,
+        false, false, false
     wopt.signcolumn, wopt.foldcolumn, wopt.scrolloff = "no", "0", 1
     wopt.winhighlight = "Normal:NormalFloat,FloatBorder:"
         .. (warning and Highlights.CONFIRM_BORDER_WARNING or Highlights.CONFIRM_BORDER)
         .. ",FloatTitle:" .. (warning and Highlights.CONFIRM_TITLE_WARNING or Highlights.CONFIRM_TITLE)
         .. ",FloatFooter:" .. Highlights.CONFIRM_FOOTER
 
-    local done
+    local chosen
     local function choose(choice)
-        if done then return end
-        done = true
+        if chosen then return end
+        chosen = true
         if api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end
         if api.nvim_buf_is_valid(buf) then api.nvim_buf_delete(buf, { force = true }) end
         on_choice(choice)
     end
-    api.nvim_create_autocmd("WinClosed", { pattern = tostring(win), once = true, callback = function() choose(false) end })
+
+    api.nvim_create_autocmd("WinClosed", {
+        pattern = tostring(win),
+        once = true,
+        callback = function() choose(false) end
+    })
 
     local kopts = { buffer = buf, nowait = true, silent = true }
     local function no() choose(false) end
-    vim.keymap.set("n", M.KEY_YES, function() choose(true) end, kopts)
-    vim.keymap.set("n", M.KEY_NO, no, kopts)
-    vim.keymap.set("n", "q", no, kopts)
-    vim.keymap.set("n", "<Esc>", no, kopts)
-    vim.keymap.set("n", "<C-c>", no, kopts)
-    if prompt.allow_os_open then vim.keymap.set("n", M.KEY_DEFAULT_APP, function() choose("os") end, kopts) end
-    vim.keymap.set("n", "<CR>", function() choose(default_yes) end, kopts)
+    local keymap_set = vim.keymap.set
+    keymap_set("n", KEY_YES, function() choose(true) end, kopts)
+    keymap_set("n", KEY_NO, no, kopts)
+    keymap_set("n", "q", no, kopts)
+    keymap_set("n", "<Esc>", no, kopts)
+    keymap_set("n", "<C-c>", no, kopts)
+    if prompt.allow_os_open then keymap_set("n", KEY_DEFAULT_APP, function() choose("os") end, kopts) end
+    keymap_set("n", "<CR>", function() choose(default_yes) end, kopts)
     return true
 end
 

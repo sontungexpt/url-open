@@ -23,6 +23,7 @@
 ---@field title? string Window title.
 ---@field warning? boolean Show warning styling.
 ---@field allow_os_open? boolean Offer the "open with default app" action for a file.
+---@field default_yes? boolean Preselect Yes when true.
 
 --- Common fields shared by all plan variants.
 ---@class url-open.confirm.PlanBase
