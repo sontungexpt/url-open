@@ -81,6 +81,10 @@
 local str_find, str_sub, str_byte = string.find, string.sub, string.byte
 local str_match, str_lower, str_gmatch = string.match, string.lower, string.gmatch
 
+local function lower_ascii(s)
+    return (str_find(s, "%u")) and str_lower(s) or s
+end
+
 local shared = require("url-open.parsers.shared.util")
 local trim_trailing_punctuation = shared.trim_trailing_punctuation
 local BYTE = shared.BYTE
@@ -118,33 +122,58 @@ local SCP_ONLY = "^" .. SCP_HEAD .. SCP_TAIL .. "."
 
 -- Schemes written `scheme:body` (no `//`), lowercase.
 local OPAQUE = {
-	mailto = true, tel = true, sms = true, smsto = true, mms = true,
-	geo = true, magnet = true, urn = true, news = true, data = true,
-	javascript = true, vbscript = true, xmpp = true, sip = true, sips = true,
-	callto = true, facetime = true, skype = true, bitcoin = true,
-	webcal = true, ["view-source"] = true, blob = true, doi = true,
+    mailto = true,
+    tel = true,
+    sms = true,
+    smsto = true,
+    mms = true,
+    geo = true,
+    magnet = true,
+    urn = true,
+    news = true,
+    data = true,
+    javascript = true,
+    vbscript = true,
+    xmpp = true,
+    sip = true,
+    sips = true,
+    callto = true,
+    facetime = true,
+    skype = true,
+    bitcoin = true,
+    webcal = true,
+    ["view-source"] = true,
+    blob = true,
+    doi = true,
 }
 
 -- Bytes that may sit right before a bare `//host`: " ' ( = [ { ,
 local PROTO_BEFORE = {
-	[BYTE.DOUBLE_QUOTE] = true, [BYTE.SINGLE_QUOTE] = true, [BYTE.OPEN_ROUND] = true,
-	[BYTE.EQUALS] = true, [BYTE.OPEN_SQUARE] = true, [BYTE.OPEN_BRACE] = true,
-	[BYTE.COMMA] = true,
+    [BYTE.DOUBLE_QUOTE] = true,
+    [BYTE.SINGLE_QUOTE] = true,
+    [BYTE.OPEN_ROUND] = true,
+    [BYTE.EQUALS] = true,
+    [BYTE.OPEN_SQUARE] = true,
+    [BYTE.OPEN_BRACE] = true,
+    [BYTE.COMMA] = true,
 }
 
 -- Bytes that, right before `www.`, mean it is the tail of something longer: . @ - _ /
 local WWW_BLOCKED_BEFORE = {
-	[BYTE.DOT] = true, [BYTE.AT] = true, [BYTE.HYPHEN] = true,
-	[BYTE.UNDERSCORE] = true, [BYTE.SLASH] = true,
+    [BYTE.DOT] = true,
+    [BYTE.AT] = true,
+    [BYTE.HYPHEN] = true,
+    [BYTE.UNDERSCORE] = true,
+    [BYTE.SLASH] = true,
 }
 
 -- Punctuation and spaces that end a URL (UTF-8 literals).
 local STOPS = {
-	"。", "、", "，", "；", "：", "！", "？", "（", "）",
-	"「", "」", "『", "』", "【", "】", "《", "》", "〈", "〉",
-	"“", "”", "‘", "’", "…",
-	"\227\128\128", -- U+3000 ideographic space
-	"\194\160", -- U+00A0 no-break space
+    "。", "、", "，", "；", "：", "！", "？", "（", "）",
+    "「", "」", "『", "』", "【", "】", "《", "》", "〈", "〉",
+    "“", "”", "‘", "’", "…",
+    "\227\128\128", -- U+3000 ideographic space
+    "\194\160",  -- U+00A0 no-break space
 }
 
 -- ============================================================================
@@ -156,34 +185,34 @@ local STOPS = {
 --- `scheme://x`, `file:/x` or `scheme:body` for an OPAQUE scheme.
 --- `scheme` is lowercase and is the start of `url`.
 local function accept_colon(url, _, scheme)
-	local rest = #scheme + 2 -- index of the first byte after `scheme:`
+    local rest = #scheme + 2 -- index of the first byte after `scheme:`
 
-	if scheme == "file" then return str_find(url, "^/+[^/]", rest) ~= nil end
-	if str_find(url, "^//[^.]", rest) then return true end
-	if not OPAQUE[scheme] then return false end
+    if scheme == "file" then return str_find(url, "^/+[^/]", rest) ~= nil end
+    if str_find(url, "^//[^.]", rest) then return true end
+    if not OPAQUE[scheme] then return false end
 
-	if scheme == "data" then
-		return str_find(url, "^[;,]", rest) ~= nil or str_find(url, "^[%w.+%-]+/", rest) ~= nil
-	end
+    if scheme == "data" then
+        return str_find(url, "^[;,]", rest) ~= nil or str_find(url, "^[%w.+%-]+/", rest) ~= nil
+    end
 
-	return str_find(url, "^[^/]", rest) ~= nil
+    return str_find(url, "^[^/]", rest) ~= nil
 end
 
 --- `user@host.tld:x`: trimming may have removed what followed the colon.
 local function accept_scp(url)
-	return str_find(url, SCP_ONLY) ~= nil
+    return str_find(url, SCP_ONLY) ~= nil
 end
 
 --- `www.host.tld`, unless it is the tail of a longer host or URL.
 local function accept_www(url, before)
-	return not WWW_BLOCKED_BEFORE[before]
-		and str_find(url, "^[wW][wW][wW]%.[^./]+%.[^./]") ~= nil
+    return not WWW_BLOCKED_BEFORE[before]
+        and str_find(url, "^[wW][wW][wW]%.[^./]+%.[^./]") ~= nil
 end
 
 --- `//host.tld/x` right after a quote, bracket or `=`, with a real host.
 local function accept_proto(url, before)
-	return PROTO_BEFORE[before] == true
-		and (str_find(url, "^//[%w%-]+%.[%w.%-]") ~= nil or str_find(url, "^//%[") ~= nil)
+    return PROTO_BEFORE[before] == true
+        and (str_find(url, "^//[%w%-]+%.[%w.%-]") ~= nil or str_find(url, "^//%[") ~= nil)
 end
 
 -- ============================================================================
@@ -193,23 +222,23 @@ end
 --- Whether an authority has a host once userinfo and port are removed.
 --- IPv6 literals need no special case: `[::1]:80` keeps `[::1]`.
 local function has_host(authority)
-	local host = str_match(authority, "[^@]*$")
-	return host ~= "" and not str_find(host, "^:%d*$")
+    local host = str_match(authority, "[^@]*$")
+    return host ~= "" and not str_find(host, "^:%d*$")
 end
 
 --- Target for an angle-bracket candidate, or nil when it is not a link.
 local function angle_target(inner)
-	local scheme = str_match(inner, "^(%a[%w+.%-]*):")
-	if scheme then
-		return accept_colon(inner, nil, str_lower(scheme)) and inner or nil
-	end
+    local scheme = str_match(inner, "^(%a[%w+.%-]*):")
+    if scheme then
+        return accept_colon(inner, nil, lower_ascii(scheme)) and inner or nil
+    end
 
-	if str_find(inner, EMAIL_ONLY) then return "mailto:" .. inner end
-	if str_find(inner, SCP_ONLY) then return inner end
+    if str_find(inner, EMAIL_ONLY) then return "mailto:" .. inner end
+    if str_find(inner, SCP_ONLY) then return inner end
 
-	-- Protocol-relative: a host is required.
-	local authority = str_match(inner, "^//([^/?#]*)")
-	return authority and has_host(authority) and inner or nil
+    -- Protocol-relative: a host is required.
+    local authority = str_match(inner, "^//([^/?#]*)")
+    return authority and has_host(authority) and inner or nil
 end
 
 -- ============================================================================
@@ -218,10 +247,23 @@ end
 
 --- Whether a URL starts at `pos`: a comma right before it ends the previous one.
 local function starts_url(value, pos)
-	return str_find(value, "^%a[%w+.%-]*://", pos)
-		or str_find(value, "^[wW][wW][wW]%.", pos)
-		or str_find(value, "^[mM][aA][iI][lL][tT][oO]:", pos)
-		or str_find(value, "^[%w._%-]+@", pos)
+    local b = str_byte(value, pos)
+    if not b then return false end
+    if b >= BYTE.UPPER_A and b <= BYTE.UPPER_Z then b = b + 32 end
+    if b >= 97 and b <= 122 then -- [a-z]
+        if b == 119 then      -- w: www or scheme (e.g. wss://)
+            return str_find(value, "^[wW][wW][wW]%.", pos) ~= nil
+                or str_find(value, "^%a[%w+.%-]*://", pos) ~= nil
+                or str_find(value, "^[%w._%%+%-]+@", pos) ~= nil
+        end
+        return str_find(value, "^%a[%w+.%-]*://", pos) ~= nil
+            or str_find(value, "^[mM][aA][iI][lL][tT][oO]:", pos) ~= nil
+            or str_find(value, "^[%w._%%+%-]+@", pos) ~= nil
+    end
+    if (b >= 48 and b <= 57) or b == 95 or b == 46 or b == 45 or b == 37 or b == 43 then -- [0-9_.-%+]
+        return str_find(value, "^[%w._%%+%-]+@", pos) ~= nil
+    end
+    return false
 end
 
 --- Where a match must end, as a byte count: before the closing quote of a
@@ -232,30 +274,30 @@ end
 --- @param before integer|nil byte right before the match
 --- @return integer keep
 local function cut_point(value, before)
-	local keep = #value
+    local keep = #value
 
-	if before == BYTE.SINGLE_QUOTE then
-		local quote = str_find(value, "'", 1, true)
-		if quote then keep = quote - 1 end
-	end
+    if before == BYTE.SINGLE_QUOTE then
+        local quote = str_find(value, "'", 1, true)
+        if quote then keep = quote - 1 end
+    end
 
-	local comma = str_find(value, ",", 1, true)
-	while comma and comma <= keep do
-		if starts_url(value, comma + 1) then
-			keep = comma - 1
-			break
-		end
-		comma = str_find(value, ",", comma + 1, true)
-	end
+    local comma = str_find(value, ",", 1, true)
+    while comma and comma <= keep do
+        if starts_url(value, comma + 1) then
+            keep = comma - 1
+            break
+        end
+        comma = str_find(value, ",", comma + 1, true)
+    end
 
-	if str_find(value, "[\128-\255]") then
-		for i = 1, #STOPS do
-			local stop = str_find(value, STOPS[i], 1, true)
-			if stop and stop <= keep then keep = stop - 1 end
-		end
-	end
+    if str_find(value, "[\128-\255]", 1) then
+        for i = 1, #STOPS do
+            local stop = str_find(value, STOPS[i], 1, true)
+            if stop and stop <= keep then keep = stop - 1 end
+        end
+    end
 
-	return keep
+    return keep
 end
 
 --- Find every match of one pattern and append the resulting links.
@@ -267,78 +309,78 @@ end
 --- @param links? url-open.Link[]
 --- @return url-open.Link[]|nil
 local function scan(line, pattern, accept, prefix, links)
-	local init = 1
+    local init = 1
 
-	while true do
-		local s, e, scheme = str_find(line, pattern, init)
-		if not s then return links end
+    while true do
+        local s, e, scheme = str_find(line, pattern, init)
+        if not s then return links end
 
-		local before = s > 1 and str_byte(line, s - 1) or nil
-		local value = str_sub(line, s, e)
-		local keep = cut_point(value, before)
+        local before = s > 1 and str_byte(line, s - 1) or nil
+        local value = str_sub(line, s, e)
+        local keep = cut_point(value, before)
 
-		if keep < #value then
-			value = str_sub(value, 1, keep)
-			e = s + keep - 1 -- resume at the cut so the next URL is found
-		end
-		init = e + 1
+        if keep < #value then
+            value = str_sub(value, 1, keep)
+            e = s + keep - 1 -- resume at the cut so the next URL is found
+        end
+        init = e + 1
 
-		local url = trim_trailing_punctuation(value)
+        local url = trim_trailing_punctuation(value)
 
-		if not accept or accept(url, before, scheme and str_lower(scheme)) then
-			links = links or {}
-			links[#links + 1] = {
-				col_start = s - 1,
-				col_end = s - 1 + #url,
-				target = prefix and (prefix .. url) or url,
-				kind = "url",
-			}
-		elseif scheme and str_find(value, "://", 1, true) then
-			-- `xs:http://a.com`: the rejected prefix hides a real URL.
-			init = s + #scheme + 1
-		end
-	end
+        if not accept or accept(url, before, scheme and lower_ascii(scheme)) then
+            links = links or {}
+            links[#links + 1] = {
+                col_start = s - 1,
+                col_end = s - 1 + #url,
+                target = prefix and (prefix .. url) or url,
+                kind = "url",
+            }
+        elseif scheme and str_find(value, "://", 1, true) then
+            -- `xs:http://a.com`: the rejected prefix hides a real URL.
+            init = s + #scheme + 1
+        end
+    end
 end
 
 --- @type url-open.Parser
 return {
-	parse = function(_, line)
-		-- Cheap plain checks first: most lines contain none of these. An angle
-		-- link always needs `:`, `@` or `//`, so `<` is not part of this guard.
-		local colon = str_find(line, ":", 1, true)
-		local at = str_find(line, "@", 1, true)
-		local slashes = str_find(line, "//", 1, true)
-		local www = str_find(line, WWW_GATE)
+    parse = function(_, line)
+        -- Cheap plain checks first: most lines contain none of these. An angle
+        -- link always needs `:`, `@` or `//`, so `<` is not part of this guard.
+        local colon = str_find(line, ":", 1, true)
+        local at = str_find(line, "@", 1, true)
+        local slashes = str_find(line, "//", 1, true)
+        local www = str_find(line, WWW_GATE)
 
-		if not (colon or at or slashes or www) then return nil end
+        if not (colon or at or slashes or www) then return nil end
 
-		local links
+        local links
 
-		-- Angle links come first: on an identical range the earlier candidate
-		-- wins, and brackets keep punctuation that trimming would drop.
-		if str_find(line, "<", 1, true) then
-			for pos, inner in str_gmatch(line, "()<([^%s<>]+)>") do
-				local url = angle_target(inner)
-				-- `pos` (one-based '<') equals the zero-based column of the first URL byte.
-				if url then
-					links = links or {}
-					links[#links + 1] = { col_start = pos, col_end = pos + #inner, target = url, kind = "url" }
-				end
-			end
-		end
+        -- Angle links come first: on an identical range the earlier candidate
+        -- wins, and brackets keep punctuation that trimming would drop.
+        if str_find(line, "<", 1, true) then
+            for pos, inner in str_gmatch(line, "()<([^%s<>]+)>") do
+                local url = angle_target(inner)
+                -- `pos` (one-based '<') equals the zero-based column of the first URL byte.
+                if url then
+                    links = links or {}
+                    links[#links + 1] = { col_start = pos, col_end = pos + #inner, target = url, kind = "url" }
+                end
+            end
+        end
 
-		if colon and str_find(line, COLON_GATE) then
-			links = scan(line, COLON, accept_colon, nil, links) or links
-		end
+        if colon and str_find(line, COLON_GATE) then
+            links = scan(line, COLON, accept_colon, nil, links)
+        end
 
-		if at then
-			if colon and str_find(line, SCP_TAIL) then links = scan(line, SCP, accept_scp, nil, links) or links end
-			if str_find(line, EMAIL_TAIL) then links = scan(line, EMAIL, nil, "mailto:", links) or links end
-		end
+        if at then
+            if colon and str_find(line, SCP_TAIL) then links = scan(line, SCP, accept_scp, nil, links) end
+            if str_find(line, EMAIL_TAIL) then links = scan(line, EMAIL, nil, "mailto:", links) end
+        end
 
-		if www then links = scan(line, WWW, accept_www, "https://", links) or links end
-		if slashes and str_find(line, PROTO_GATE) then links = scan(line, PROTO, accept_proto, nil, links) or links end
+        if www then links = scan(line, WWW, accept_www, "https://", links) end
+        if slashes and str_find(line, PROTO_GATE) then links = scan(line, PROTO, accept_proto, nil, links) end
 
-		return links
-	end,
+        return links
+    end,
 }

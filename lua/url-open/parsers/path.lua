@@ -1185,9 +1185,7 @@ local function scan_quoted(scan, line, tag_ranges)
 
         local in_tag
         in_tag, tag_idx = in_ranges(open, tag_ranges, tag_idx)
-        if in_tag then goto continue end
-
-        if not is_alnum(str_byte(line, open - 1)) then
+        if not in_tag and not is_alnum(str_byte(line, open - 1)) then
             local close = find_quote_end(line, open)
             if close then
                 init = close + 1
@@ -1223,7 +1221,6 @@ local function scan_quoted(scan, line, tag_ranges)
                 return ranges
             end
         end
-        ::continue::
     end
 
     return ranges
