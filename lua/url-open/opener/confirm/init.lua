@@ -359,8 +359,9 @@ end
 ---@param path string Local file path.
 ---@param stat uv.fs_stat.result|table File stat for mode/metadata checks.
 ---@param head string Inspected file prefix bytes.
+---@param binary? boolean Precomputed binary classification.
 ---@return string|nil reason User-facing risk reason, or nil when no risk found.
-local function unsafe_reason(path, stat, head)
+local function unsafe_reason(path, stat, head, binary)
     local ext = extension(path)
     if has_executable_signature(head) then return "This file appears to be an executable or script." end
     local preamble = head:sub(1, 1024)
@@ -375,17 +376,18 @@ local function unsafe_reason(path, stat, head)
     if has_active_markup(head) then
         return "This file appears to contain active web or XML content."
     end
+    if binary == nil then binary = is_binary(head) end
     -- Deep scan (bounded) for active markup/macros missed by prefix inspection.
     if type(stat.size) == "number" and stat.size > #head and #head < DEEP_SCAN_BYTES then
         local likely_markup = head:find("<", 1, true) or ext == "html" or ext == "htm" or ext == "svg" or ext == "xml"
             or ext == "xhtml" or ext == "shtml" or ext == "xht" or ext == "svgz" or ext == "xsl" or ext == "xslt"
             or ext == "mhtml" or ext == "mht"
         local likely_container = preamble:sub(1, 4) == "PK\003\004" or preamble:sub(1, 4) == "PK\005\006" or preamble:sub(1, 4) == "PK\007\008"
-        if (likely_markup or likely_container or not is_binary(head)) and has_deep_active_content(path, head, stat.size) then
+        if (likely_markup or likely_container or not binary) and has_deep_active_content(path, head, stat.size) then
             return "This file appears to contain active web, XML, or embedded macro content."
         end
     end
-    if not is_windows and type(stat.mode) == "number" and band(stat.mode, EXECUTE_PERMISSION_BITS) ~= 0 and is_binary(head) then
+    if not is_windows and type(stat.mode) == "number" and band(stat.mode, EXECUTE_PERMISSION_BITS) ~= 0 and binary then
         return "This file is marked as executable."
     end
     if ext then
@@ -661,7 +663,7 @@ local function plan_file(path, stat)
     end
 
     local identity = file_snapshot(opened_stat)
-    local reason = unsafe_reason(path, opened_stat, head)
+    local reason = unsafe_reason(path, opened_stat, head, binary)
     if reason then
         return as_file_plan(view_plan({ target = path, size = opened_stat.size, reason = reason, unsafe = true, binary = binary }), path, identity, fingerprint)
     end
@@ -748,16 +750,10 @@ function M.plan(input, opts)
     end
 
     local kind = opts and opts.kind
-    if kind == "path" then
-        if is_windows and is_windows_special_path(input) then
-            return blocked_plan(input, "For safety, network and device paths are not opened.")
-        end
-        return plan_path(input)
-    end
-
     if is_windows and is_windows_special_path(input) then
         return blocked_plan(input, "For safety, network and device paths are not opened.")
     end
+    if kind == "path" then return plan_path(input) end
 
     if input:sub(1, 2) == "//" then
         if not input:find("^//[^/%?#\\%s]") then
@@ -785,14 +781,10 @@ function M.plan(input, opts)
         local path, reason = file_url_to_path(input)
         return path and plan_path(path) or blocked_plan(input, reason or "This file link is invalid.")
     end
-    if kind == "url" or kind == nil then
-        if input:find("%s") or input:find("\\", 1, true) then
-            return blocked_plan(input, "This link contains spaces or invalid characters.")
-        end
-        return plan_url(input, scheme)
+    if input:find("%s") or input:find("\\", 1, true) then
+        return blocked_plan(input, "This link contains spaces or invalid characters.")
     end
-
-    return plan_path(input)
+    return plan_url(input, scheme)
 end
 
 --- Build confirmation prompt text for a plan.
