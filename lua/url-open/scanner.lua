@@ -168,6 +168,7 @@ end
 --- Row, then column. `order` makes the unstable `table.sort` deterministic.
 --- @param a url-open.scanner.Candidate
 --- @param b url-open.scanner.Candidate
+--- @return boolean
 local function by_position(a, b)
     if a.row ~= b.row then return a.row < b.row end
     if a.col_start ~= b.col_start then return a.col_start < b.col_start end
@@ -177,6 +178,7 @@ end
 --- Lower priority, then longer span, then earlier discovery.
 --- @param a url-open.scanner.Candidate
 --- @param b url-open.scanner.Candidate
+--- @return boolean
 local function wins_over(a, b)
     if a.priority ~= b.priority then return a.priority < b.priority end
 

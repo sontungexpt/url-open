@@ -112,17 +112,19 @@ local BRACKET_INDEX = {
 --- Whether a byte is ASCII whitespace.
 ---@param byte integer|nil
 ---@return boolean
-function M.is_ascii_space(byte)
+local function is_ascii_space(byte)
 	return byte == BYTE.SPACE
 		or (byte ~= nil and byte >= BYTE.TAB and byte <= BYTE.CR)
 end
+M.is_ascii_space = is_ascii_space
 
 --- Whether a byte is horizontal ASCII whitespace.
 ---@param byte integer|nil
 ---@return boolean
-function M.is_horizontal_space(byte)
+local function is_horizontal_space(byte)
 	return byte == BYTE.SPACE or byte == BYTE.TAB
 end
+M.is_horizontal_space = is_horizontal_space
 
 --- Whether a byte is an ASCII line-break character.
 ---
@@ -130,9 +132,10 @@ end
 --- in line-oriented formats and protocols.
 ---@param byte integer|nil
 ---@return boolean
-function M.is_ascii_line_break(byte)
+local function is_ascii_line_break(byte)
 	return byte == BYTE.CR or byte == BYTE.LF
 end
+M.is_ascii_line_break = is_ascii_line_break
 
 --- Whether a string contains a raw ASCII CR or LF character.
 ---
@@ -145,80 +148,89 @@ end
 ---@return boolean
 function M.contains_line_break(value)
 	for index = 1, #value do
-		if M.is_ascii_line_break(str_byte(value, index)) then
+		local b = str_byte(value, index)
+		if b == BYTE.CR or b == BYTE.LF then
 			return true
 		end
 	end
-
 	return false
 end
 
 --- Whether a byte is an ASCII digit.
 ---@param byte integer|nil
 ---@return boolean
-function M.is_ascii_digit(byte)
+local function is_ascii_digit(byte)
 	return byte ~= nil and byte >= BYTE.DIGIT_0 and byte <= BYTE.DIGIT_9
 end
+M.is_ascii_digit = is_ascii_digit
 
 --- Whether a byte is a lowercase ASCII letter.
 ---@param byte integer|nil
 ---@return boolean
-function M.is_ascii_lower(byte)
+local function is_ascii_lower(byte)
 	return byte ~= nil and byte >= BYTE.LOWER_A and byte <= BYTE.LOWER_Z
 end
+M.is_ascii_lower = is_ascii_lower
 
 --- Whether a byte is an uppercase ASCII letter.
 ---@param byte integer|nil
 ---@return boolean
-function M.is_ascii_upper(byte)
+local function is_ascii_upper(byte)
 	return byte ~= nil and byte >= BYTE.UPPER_A and byte <= BYTE.UPPER_Z
 end
+M.is_ascii_upper = is_ascii_upper
 
 --- Whether a byte is an ASCII letter.
 ---@param byte integer|nil
 ---@return boolean
-function M.is_ascii_alpha(byte)
-	return M.is_ascii_lower(byte) or M.is_ascii_upper(byte)
+local function is_ascii_alpha(byte)
+	return is_ascii_lower(byte) or is_ascii_upper(byte)
 end
+M.is_ascii_alpha = is_ascii_alpha
 
 --- Whether a byte is an ASCII letter or digit.
 ---@param byte integer|nil
 ---@return boolean
-function M.is_ascii_alnum(byte)
-	return M.is_ascii_alpha(byte) or M.is_ascii_digit(byte)
+local function is_ascii_alnum(byte)
+	return is_ascii_alpha(byte) or is_ascii_digit(byte)
 end
+M.is_ascii_alnum = is_ascii_alnum
 
 --- Whether a byte is an ASCII letter or UTF-8 byte.
 ---@param byte integer|nil
 ---@return boolean
-function M.is_alpha(byte)
-	return M.is_ascii_alpha(byte) or (byte ~= nil and byte >= BYTE.UTF8_START)
+local function is_alpha(byte)
+	return is_ascii_alpha(byte) or (byte ~= nil and byte >= BYTE.UTF8_START)
 end
+M.is_alpha = is_alpha
 
 --- Whether a byte is an ASCII letter or digit, or UTF-8 byte.
 ---@param byte integer|nil
 ---@return boolean
-function M.is_alnum(byte)
-	return M.is_ascii_alnum(byte) or (byte ~= nil and byte >= BYTE.UTF8_START)
+local function is_alnum(byte)
+	return is_ascii_alnum(byte) or (byte ~= nil and byte >= BYTE.UTF8_START)
 end
+M.is_alnum = is_alnum
 
 --- Whether a byte is a lowercase ASCII letter or digit.
 ---@param byte integer|nil
 ---@return boolean
-function M.is_ascii_lower_alnum(byte)
-	return M.is_ascii_lower(byte) or M.is_ascii_digit(byte)
+local function is_ascii_lower_alnum(byte)
+	return is_ascii_lower(byte) or is_ascii_digit(byte)
 end
+M.is_ascii_lower_alnum = is_ascii_lower_alnum
 
 --- Whether a byte can occur in an ASCII identifier.
 --- Allowed bytes: letters, digits, `.`, `-`, `_`.
 ---@param byte integer|nil
 ---@return boolean
-function M.is_ascii_identifier_byte(byte)
-	return M.is_ascii_alnum(byte)
+local function is_ascii_identifier_byte(byte)
+	return is_ascii_alnum(byte)
 		or byte == BYTE.HYPHEN
 		or byte == BYTE.DOT
 		or byte == BYTE.UNDERSCORE
 end
+M.is_ascii_identifier_byte = is_ascii_identifier_byte
 
 -- ============================================================================
 -- Scan helpers
@@ -294,7 +306,8 @@ do
 	---@type table<integer, table<integer, { tick: integer, value: any }>>
 	local buffer_scans = {}
 
-	local cleanup_registered = false
+	--- @type integer|nil
+	local cleanup_registered = nil
 
 	--- Create a cached, per-buffer scan function.
 	---
@@ -308,13 +321,9 @@ do
 
 		buffer_scans[#buffer_scans + 1] = scans
 
-		if not cleanup_registered then
-			cleanup_registered = true
-
-			api.nvim_create_autocmd("BufWipeout", {
-				group = api.nvim_create_augroup("url-open-parser-scans", {
-					clear = true,
-				}),
+		if cleanup_registered == nil then
+			cleanup_registered = api.nvim_create_autocmd("BufWipeout", {
+				group = api.nvim_create_augroup("url-open.buffer-scans.bufwipeout", { clear = true }),
 				callback = function(args)
 					for index = 1, #buffer_scans do
 						buffer_scans[index][args.buf] = nil
