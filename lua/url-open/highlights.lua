@@ -39,10 +39,10 @@ local PALETTE = {
         [M.CONFIRM_BORDER] = { link = "FloatBorder" },
         [M.CONFIRM_BORDER_WARNING] = { fg = "#B58E5D" },
         [M.CONFIRM_TITLE] = { link = "FloatTitle" },
-        [M.CONFIRM_TITLE_WARNING] = { fg = "#D8AD70", bg = "#24231F", bold = true },
+        [M.CONFIRM_TITLE_WARNING] = { fg = "#D8AD70", bold = true },
         [M.CONFIRM_FOOTER] = { link = "FloatFooter" },
         [M.CONFIRM_LINK] = { fg = "#91B5BF" },
-        [M.CONFIRM_WARNING] = { fg = "#D8AD70", bold = true },
+        [M.CONFIRM_WARNING] = { fg = "#D8AD70" },
     },
     links = {
         [M.LINK] = { underline = true },
