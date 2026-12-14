@@ -589,7 +589,6 @@ function M.enable(bufnr)
 
     if bufnr then
         if not api.nvim_buf_is_valid(bufnr) then return end
-
         buffers[bufnr].disabled = nil
         if enabled then
             schedule_tab(bufnr)
@@ -600,7 +599,6 @@ function M.enable(bufnr)
 
     -- Only `disabled` is reset: `token` and `dirty` must survive.
     for _, state in pairs(buffers) do state.disabled = nil end
-
     if enabled then
         schedule_tab()
         update_active(true)
@@ -608,7 +606,6 @@ function M.enable(bufnr)
     end
 
     enabled = true
-
     api.nvim_create_autocmd({
         "BufWipeout",
         "BufWinEnter",
@@ -625,7 +622,6 @@ function M.enable(bufnr)
                 buffers[args.buf] = nil
             elseif event == "WinScrolled" then
                 for key, change in pairs(vim.v.event) do
-                    -- Keys are strings; window ids are numbers.
                     local win = key ~= "all" and tonumber(key)
                     if win then schedule_window(win, change) end
                 end
@@ -636,8 +632,6 @@ function M.enable(bufnr)
                 schedule_window(api.nvim_get_current_win())
                 update_active()
             else
-                -- CursorMoved, CursorMovedI, WinEnter: decorations already
-                -- exist, only the cursor link may change.
                 update_active()
             end
         end,
@@ -645,6 +639,29 @@ function M.enable(bufnr)
 
     schedule_tab()
     update_active()
+end
+
+--- Re-scan visible rows in a window.
+---@param win? integer 0 or nil for current window
+function M.refresh(win)
+    if not enabled then return end
+    win = (win == nil or win == 0) and api.nvim_get_current_win() or win
+    schedule_window(win)
+    update_active(true)
+end
+
+--- Mark buffer rows for re-scan/highlight refresh.
+--- Useful for async producers that update link data.
+---@param bufnr? integer 0 or nil for current buffer
+---@param first_row? integer 0-based inclusive (default 0)
+---@param last_row? integer|number 0-based exclusive (default: end of buffer)
+function M.invalidate(bufnr, first_row, last_row)
+    if not enabled then return end
+    bufnr = resolve_bufnr(bufnr) or api.nvim_get_current_buf()
+    if not api.nvim_buf_is_loaded(bufnr) or is_skipped(bufnr) then return end
+    attach(bufnr)
+    mark_dirty(bufnr, first_row or 0, last_row or huge)
+    if cursor.bufnr == bufnr then cursor.dirty = true end
 end
 
 --- Disable highlighting. No argument: everywhere. With `bufnr` (0 = current):

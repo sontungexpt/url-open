@@ -776,6 +776,10 @@ url_open.enable_highlighting(bufnr)   -- resume only that buffer
 url_open.disable_highlighting()       -- disable globally, clear all marks
 url_open.disable_highlighting(0)      -- disable only the current buffer
 url_open.disable_highlighting(bufnr)  -- disable only that buffer
+url_open.refresh_highlighting()                    -- re-scan visible rows in current window
+url_open.refresh_highlighting(win)                 -- re-scan visible rows in a window
+url_open.invalidate_highlighting()                 -- mark current buffer dirty (re-scan)
+url_open.invalidate_highlighting(bufnr, first, last) -- mark buffer range dirty (0-based, exclusive end)
 ```
 
 Both functions accept the same optional `bufnr`: `nil` applies globally, `0`

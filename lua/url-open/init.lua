@@ -17,6 +17,21 @@ function M.disable_highlighting(bufnr)
     require("url-open.decorator").disable(bufnr)
 end
 
+--- Re-scan visible rows in a window.
+---@param win? integer 0 or nil for current window
+function M.refresh_highlighting(win)
+    require("url-open.decorator").refresh(win)
+end
+
+--- Mark buffer rows for re-scan/highlight refresh.
+--- Useful for async producers that update link data.
+---@param bufnr? integer 0 or nil for current buffer
+---@param first_row? integer 0-based inclusive (default 0)
+---@param last_row? integer|number 0-based exclusive (default: end of buffer)
+function M.invalidate_highlighting(bufnr, first_row, last_row)
+    require("url-open.decorator").invalidate(bufnr, first_row, last_row)
+end
+
 --- Open the URL chosen by the cursor position.
 function M.open_url_under_cursor()
     local Scanner = require("url-open.scanner")
