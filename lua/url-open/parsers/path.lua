@@ -284,6 +284,26 @@ local SCP_DOMAIN = "^[%a\128-\255]+%.[%a\128-\255]+:"
 ---@return boolean
 local function is_quoted_path(value) return not str_find(value, NOT_QUOTED_PATH) end
 
+---@param line string
+---@param first integer
+---@param last integer
+---@return boolean
+local function is_name(line, first, last)
+    if last < first then return false end
+    local byte = str_byte(line, first)
+    if not (is_alpha(byte) or byte == BYTE.UNDERSCORE or byte == BYTE.COLON or (byte and byte >= 128)) then
+        return false
+    end
+    for i = first + 1, last do
+        byte = str_byte(line, i)
+        if not (is_alnum(byte) or byte == BYTE.UNDERSCORE or byte == BYTE.COLON
+            or byte == BYTE.HYPHEN or byte == BYTE.DOT or (byte and byte >= 128)) then
+            return false
+        end
+    end
+    return true
+end
+
 ---@param value string
 ---@return boolean
 local function has_alnum(value) return str_find(value, ALNUM) ~= nil end
@@ -409,18 +429,19 @@ local function is_non_path_reference(raw, first, last, separator)
         return false
     end
 
-    -- ... and SCP-style `user@host.tld:`.
+    -- SCP-style `user@host.tld:`
     local at = str_find(raw, "@", first, true)
-    while at and at <= last do
-        if at > first and is_alpha(str_byte(raw, at - 1)) then
-            local _, finish = str_find(raw, SCP_DOMAIN, at + 1)
-            if finish and finish <= last then return true end
+    if at and at < colon then
+        while at and at < colon do
+            if at > first and is_alpha(str_byte(raw, at - 1)) then
+                local _, finish = str_find(raw, SCP_DOMAIN, at + 1)
+                if finish and finish <= last then return true end
+            end
+            at = str_find(raw, "@", at + 1, true)
         end
-        at = str_find(raw, "@", at + 1, true)
     end
 
     separator = separator or str_find(raw, SEP_PATTERN, first)
-
     return not separator or separator > last or colon < separator
 end
 
@@ -649,15 +670,19 @@ end
 
 ---@param value string
 ---@return string
-local function clean(value)
-    value = trim_path_punctuation(value)
+local TRIM_TAIL = {
+    [BYTE.DOT]=true, [BYTE.COMMA]=true, [BYTE.COLON]=true, [BYTE.SEMICOLON]=true,
+    [BYTE.BANG]=true, [BYTE.QUESTION]=true, [BYTE.SINGLE_QUOTE]=true,
+    [BYTE.DOUBLE_QUOTE]=true, [BYTE.CLOSE_ROUND]=true, [BYTE.CLOSE_SQUARE]=true,
+    [BYTE.CLOSE_BRACE]=true, [BYTE.GT]=true,
+}
 
+local function clean(value)
+    if TRIM_TAIL[str_byte(value, #value)] then value = trim_path_punctuation(value) end
     if str_find(value, ":", 1, true) then
         local suffix = str_find(value, ":%d+:?%d*$")
-
         if suffix then value = trim_path_punctuation(str_sub(value, 1, suffix - 1)) end
     end
-
     return value
 end
 
@@ -868,12 +893,12 @@ local function buffer_base_dir(bufnr)
     return uv.cwd() or "/"
 end
 
----@class url-open.parser.Path.PathScan
+---@class(private) url-open.parser.Path.PathScan
 ---@field bufnr integer
 ---@field base_dir? string
 ---@field links? url-open.Link[]
 
----@class url-open.parser.Path.AttributeRange
+---@class(private) url-open.parser.Path.AttributeRange
 ---@field start integer
 ---@field finish integer
 
@@ -925,9 +950,9 @@ end
 ---@param value string
 ---@param kind string
 ---@param normalized? string precomputed absolute path
-local function add_path(scan, col_start, value, kind, normalized)
+local function emit_path(scan, col_start, value, kind, normalized)
     local target = normalize_path(value, kind, scan, normalized)
-    if not target or target == "" then return end
+    if not target then return end
 
     local links = scan.links
     if not links then
@@ -947,113 +972,99 @@ end
 -- HTML/XML markup
 -- ============================================================================
 
---- Parse one start tag. Returns its closing `>` and resource attribute ranges.
+--- Parse one start/end tag. Returns closing `>`, unterminated-quote flag, and resource attrs.
 ---@param line string
 ---@param open integer
 ---@return integer|nil close
 ---@return boolean unterminated_quote
 ---@return url-open.parser.Path.AttributeRange[]|nil attributes
-local function scan_tag(line, open)
+local function parse_tag(line, open)
     local len = #line
     local first = str_byte(line, open + 1)
     local collect = first ~= BYTE.SLASH and first ~= BYTE.BANG and first ~= BYTE.QUESTION
     local attributes
     local pos = open + 1
+    local name_start = pos
+    if first == BYTE.SLASH then
+        name_start = open + 2
+        pos = name_start
+    end
 
-    -- Skip the element name. A slash before whitespace means a closing or
-    -- self-closing tag; a URI autolink has the same shape and has no attributes.
     while pos <= len do
         local byte = str_byte(line, pos)
-
-        if byte == BYTE.GT then return pos, false, attributes end
-
-        if is_ascii_space(byte) then break end
-
+        if byte == BYTE.GT or is_ascii_space(byte) then break end
         if byte == BYTE.SLASH then
-            local close = str_find(line, ">", pos + 1, true)
-            return close, false, attributes
+            local next_pos = skip_space(line, pos + 1)
+            if str_byte(line, next_pos) == BYTE.GT then
+                if first ~= BYTE.BANG and first ~= BYTE.QUESTION and not is_name(line, name_start, pos - 1) then
+                    return nil, false
+                end
+                return next_pos, false, attributes
+            end
+            return nil, false
         end
-
         pos = pos + 1
     end
 
     if pos > len then return nil, false end
+    if first ~= BYTE.BANG and first ~= BYTE.QUESTION and not is_name(line, name_start, pos - 1) then
+        return nil, false
+    end
+    if str_byte(line, pos) == BYTE.GT then return pos, false, attributes end
 
     while pos <= len do
-        -- Attribute names must be separated by whitespace.
         pos = skip_space(line, pos)
-
         local byte = str_byte(line, pos)
-
         if not byte then return nil, false end
-
         if byte == BYTE.GT then return pos, false, attributes end
 
-        if byte == BYTE.SLASH then
-            local close = str_find(line, ">", pos + 1, true)
-            return close, false, attributes
+        if byte == BYTE.SLASH or (byte == BYTE.QUESTION and first == BYTE.QUESTION) then
+            local next_pos = skip_space(line, pos + 1)
+            if str_byte(line, next_pos) == BYTE.GT then return next_pos, false, attributes end
+            if byte == BYTE.SLASH then return nil, false end
         end
 
-        local name_start = pos
-
+        local attr_start = pos
         while pos <= len do
             byte = str_byte(line, pos)
-
-            if is_ascii_space(byte) or byte == BYTE.EQUALS or byte == BYTE.SLASH or byte == BYTE.GT then
+            if is_ascii_space(byte) or byte == BYTE.EQUALS or byte == BYTE.SLASH or byte == BYTE.GT
+                or (byte == BYTE.QUESTION and first == BYTE.QUESTION) then
                 break
             end
-
             pos = pos + 1
         end
 
-        local name_end = pos - 1
-
-        if name_end < name_start then
+        local attr_end = pos - 1
+        if attr_end < attr_start then
             pos = pos + 1
         else
+            if not is_name(line, attr_start, attr_end) then return nil, false end
+
             pos = skip_space(line, pos)
-
             local value_first, value_last
-
             if str_byte(line, pos) == BYTE.EQUALS then
                 pos = skip_space(line, pos + 1)
-
                 local quote = str_byte(line, pos)
-
                 if quote == BYTE.DOUBLE_QUOTE or quote == BYTE.SINGLE_QUOTE then
                     local close_quote = str_find(line, quote == BYTE.DOUBLE_QUOTE and '"' or "'", pos + 1, true)
-
                     if not close_quote then return nil, true end
-
                     value_first, value_last = pos + 1, close_quote - 1
                     pos = close_quote + 1
                 else
                     value_first = pos
-
                     while pos <= len do
                         byte = str_byte(line, pos)
-
                         if is_ascii_space(byte) or byte == BYTE.GT then break end
-
                         pos = pos + 1
                     end
-
                     value_last = pos - 1
                 end
             end
 
-            if
-                collect
-                and value_first
-                and value_first <= value_last
-                and PATH_ATTRIBUTES[str_lower(str_sub(line, name_start, name_end))]
-            then
+            if collect and value_first and value_first <= value_last
+                and PATH_ATTRIBUTES[str_lower(str_sub(line, attr_start, attr_end))] then
                 attributes = attributes or {}
-
-                attributes[#attributes + 1] = {
-                    start = value_first,
-                    finish = value_last,
-                }
+                attributes[#attributes + 1] = { start = value_first, finish = value_last }
             end
         end
     end
@@ -1076,7 +1087,7 @@ local function find_markup_end(line, open)
         return finish and finish + 2 or #line
     end
 
-    local close, unterminated, attributes = scan_tag(line, open)
+    local close, unterminated, attributes = parse_tag(line, open)
 
     if close then return close, attributes end
 
@@ -1087,7 +1098,7 @@ end
 ---@return integer[]|nil tag_ranges
 ---@return url-open.parser.Path.AttributeRange[]|nil attributes
 local function collect_markup(line)
-    local tag_ranges, attributes, init = nil, nil, 1
+    local ranges, attrs, init = nil, nil, 1
     while true do
         local open = str_find(line, TAG_OPEN_PATTERN, init)
         if not open then break end
@@ -1096,20 +1107,20 @@ local function collect_markup(line)
         if not close then
             init = open + 1
         else
-            tag_ranges = tag_ranges or {}
-            tag_ranges[#tag_ranges + 1] = open
-            tag_ranges[#tag_ranges + 1] = close
+            ranges = ranges or {}
+            ranges[#ranges + 1] = open
+            ranges[#ranges + 1] = close
             if found then
-                if attributes then
-                    for i = 1, #found do attributes[#attributes + 1] = found[i] end
+                if attrs then
+                    for i = 1, #found do attrs[#attrs + 1] = found[i] end
                 else
-                    attributes = found
+                    attrs = found
                 end
             end
             init = close + 1
         end
     end
-    return tag_ranges, attributes
+    return ranges, attrs
 end
 
 -- ============================================================================
@@ -1144,7 +1155,7 @@ local function scan_attributes(scan, line, attributes)
             if value ~= "" then
                 local kind, normalized = classify_attribute(value)
 
-                if kind then add_path(scan, first - 1, value, kind, normalized) end
+                if kind then emit_path(scan, first - 1, value, kind, normalized) end
             end
         end
     end
@@ -1208,7 +1219,7 @@ local function scan_quoted(scan, line, tag_ranges)
                     if str_find(inner, "%s") then
                         local value = clean(inner)
                         local kind, normalized = classify_quoted(value)
-                        if kind then add_path(scan, first - 1, value, kind, normalized) end
+                        if kind then emit_path(scan, first - 1, value, kind, normalized) end
                         ranges = ranges or {}
                         ranges[#ranges + 1] = open
                         ranges[#ranges + 1] = close
@@ -1232,22 +1243,24 @@ end
 ---@param quote_ranges? integer[]
 local function scan_tokens(scan, line, tag_ranges, quote_ranges)
     local init, sep_at, tag_idx, quote_idx = 1, 0, 1, 1
+
     while true do
-        local start_pos, end_pos = str_find(line, TOKEN_PATTERN, init)
-        if not start_pos then return end
-        init = end_pos + 1
+        local s, e = str_find(line, TOKEN_PATTERN, init)
+        if not s then return end
+        init = e + 1
 
         local inside = false
-        if tag_ranges then inside, tag_idx = in_ranges(start_pos, tag_ranges, tag_idx) end
-        if not inside and quote_ranges then inside, quote_idx = in_ranges(start_pos, quote_ranges, quote_idx) end
+        if tag_ranges then inside, tag_idx = in_ranges(s, tag_ranges, tag_idx) end
+        if not inside and quote_ranges then inside, quote_idx = in_ranges(s, quote_ranges, quote_idx) end
+
         if not inside then
-            if sep_at < start_pos then
-                sep_at = str_find(line, SEP_PATTERN, start_pos)
+            if sep_at < s then
+                sep_at = str_find(line, SEP_PATTERN, s)
                 if not sep_at then return end
             end
-            if sep_at <= end_pos and not is_non_path_reference(line, start_pos, end_pos, sep_at) then
-                local path_start, kind, value, normalized = find_path(str_sub(line, start_pos, end_pos))
-                if path_start then add_path(scan, start_pos + path_start - 2, value, kind, normalized) end
+            if sep_at <= e and not is_non_path_reference(line, s, e, sep_at) then
+                local start, kind, value, normalized = find_path(str_sub(line, s, e))
+                if start then emit_path(scan, s + start - 2, value, kind, normalized) end
             end
         end
     end
@@ -1267,17 +1280,19 @@ return {
     verify_on_conflict = function(_, link, _bufnr) return fs_access(link.target, 0) == true end,
 
     parse = function(_, line, bufnr, _row)
+        local has_sep = str_find(line, SEP_PATTERN)
         local tag_ranges, attributes
         if str_find(line, "<", 1, true) then
             tag_ranges, attributes = collect_markup(line)
         end
 
-        if not attributes and not str_find(line, SEP_PATTERN) then return nil end
+        if not attributes and not has_sep then return nil end
 
         local scan = SCAN
         scan.bufnr, scan.base_dir, scan.links = bufnr, nil, nil
 
         if attributes then scan_attributes(scan, line, attributes) end
+        if not has_sep then return scan.links end
 
         local quote_ranges
         if str_find(line, QUOTE_PATTERN) then
