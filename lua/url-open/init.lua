@@ -24,17 +24,18 @@ function M.open_url_under_cursor()
 
     local win = api.nvim_get_current_win()
     local bufnr = api.nvim_win_get_buf(win)
-    local target, kind
 
-    if api.nvim_buf_is_loaded(bufnr) and not Config.is_excluded(bufnr) then
-        local pos = api.nvim_win_get_cursor(win)
-        local link = Scanner.link_at(bufnr, pos[1] - 1, pos[2])
-        target = link and link.target
-        kind = link and link.kind
+    if not api.nvim_buf_is_loaded(bufnr) or Config.is_excluded(bufnr) then
+        return
     end
 
+    local pos = api.nvim_win_get_cursor(win)
+    local link = Scanner.link_at(bufnr, pos[1] - 1, pos[2])
+    local target = link and link.target
+    local kind = link and link.kind
+
     if not target then
-        Notifier.warn("No Link found")
+        Notifier.warn("No link found under cursor")
         return
     end
 

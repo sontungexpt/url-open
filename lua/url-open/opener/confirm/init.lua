@@ -803,22 +803,24 @@ local function prompt_for_plan(plan, label, changed, default_yes)
 
     local target = printable(plan.target or label)
     if plan.action == "view" then
+        local reason = printable(plan.reason or "url-open could not verify this file.")
+        if plan.unsafe then reason = "Warning: " .. reason end
         return {
             title = plan.unsafe and "SECURITY WARNING" or "OPEN IN NEOVIM",
             warning = plan.unsafe,
             allow_os_open = plan.source_kind == "file",
-            text = prefix .. printable(plan.reason or "url-open could not verify this file.")
-                .. "\n\nTarget: " .. target .. "\n\nOpen this file in Neovim?",
+            text = prefix .. reason .. "\n\nTarget: " .. target .. "\n\nOpen this file in Neovim?",
             target = target,
             default_yes = default_yes,
         }
     end
 
+    local reason = printable(plan.reason or plan.text or "url-open could not verify this target.")
+    if plan.unsafe then reason = "Warning: " .. reason end
     return {
         title = plan.unsafe and "BLOCKED TARGET" or "SHOW AS TEXT",
         warning = plan.unsafe == true,
-        text = prefix .. printable(plan.reason or plan.text or "url-open could not verify this target.")
-            .. "\n\nTarget: " .. target .. "\n\nShow this information with url-open?",
+        text = prefix .. reason .. "\n\nTarget: " .. target .. "\n\nShow this information with url-open?",
         target = target,
         default_yes = default_yes,
     }

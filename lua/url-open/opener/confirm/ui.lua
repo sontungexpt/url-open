@@ -70,7 +70,12 @@ function M.open(prompt, on_choice)
         end
     end
     local bopt = vim.bo[buf]
-    bopt.filetype, bopt.bufhidden, bopt.swapfile, bopt.modifiable, bopt.readonly = "url-open", "wipe", false, false, true
+    bopt.buftype = "nofile"
+    bopt.filetype = "url-open"
+    bopt.bufhidden = "wipe"
+    bopt.swapfile = false
+    bopt.modifiable = false
+    bopt.readonly = true
 
     local hl = Highlights.CONFIRM_FOOTER
     local footer = {
