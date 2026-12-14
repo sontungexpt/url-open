@@ -329,7 +329,7 @@ Before opening, url-open checks the target and shows a small confirmation when n
 - Risky files can be opened in Neovim instead of being sent to your OS app.
 - Suspicious links/targets can be blocked from opening.
 
-Keys in the prompt: `y` = Yes, `n` = No, `Enter` = default choice (`No` by default; set `default_yes = true` to make it `Yes`).
+Keys in the prompt: `y` = Yes, `n` = No, `Enter` = default choice (`No` by default; set `default_yes = true` to make it `Yes`). For risky file targets, `O` opens with the default app.
 
 `confirm.mode` controls when the prompt appears:
 

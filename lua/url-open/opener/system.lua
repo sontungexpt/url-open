@@ -58,11 +58,10 @@ function M.open(path, opts, on_done)
                 vim.bo[buf].modifiable = false
             end
 
-            -- Use Neovim's normal file reader, then display the named buffer in a split.
-            vim.bo[buf].modeline = false
-            local old_modelines, old_exrc = vim.o.modelines, vim.o.exrc
-            vim.o.modelines, vim.o.exrc = 0, false
-
+            -- Still allow modelines to be evaluated, but prevent expression-based options from being accepted.
+            -- So the file can set some option like: vim: set tabstop=2 shiftwidth=2 expandtab:
+            local old_modelineexpr, old_exrc = vim.o.modelineexpr, vim.o.exrc
+            vim.o.modelineexpr, vim.o.exrc = 0, false
             local ok, err = pcall(function()
                 vim.fn.bufload(buf)
                 if buffer_opts.split then
@@ -75,7 +74,7 @@ function M.open(path, opts, on_done)
                 end
             end)
 
-            vim.o.modelines, vim.o.exrc = old_modelines, old_exrc
+            vim.o.modelineexpr, vim.o.exrc = old_modelineexpr, old_exrc
 
             if not ok then
                 on_done(false, tostring(err):gsub("^.-:%d+: ", ""))
