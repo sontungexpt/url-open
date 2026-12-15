@@ -36,11 +36,12 @@
 ---@alias url-open.ParserSpec.Priority number|fun(bufnr: integer): number|nil
 ---@alias url-open.ParserSpec.Enabled boolean|string|string[]|fun(bufnr: integer, bufname: string): boolean|nil
 ---
----@class url-open.ParserSpec : url-open.Parser
+---@generic C : table
+---@class url-open.ParserSpec<C> : url-open.Parser
 ---@field name?      string parser name; defaults to its key in `parsers`
 ---@field enabled?   url-open.ParserSpec.Enabled run only when true, when the buffer name matches a Lua pattern, or when the function returns true; absent means off
 ---@field priority?  url-open.ParserSpec.Priority default priority for this parser's links; lower values win before span length is considered; non-numbers fall back to 999
----@field config?    table<string, any> free-form options for the parser's own use
+---@field config?    C parser-owned options
 ---@field path?      string module whose implementation callbacks are loaded lazily
 
 ---@class url-open.Config.Excluded
