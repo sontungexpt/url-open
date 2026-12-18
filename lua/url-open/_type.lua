@@ -22,6 +22,10 @@
 ---@field row?      integer row the link sits on; defaults to the row being parsed
 ---@field priority? number lower wins overlaps; overrides the parser's default priority
 
+--- A link with a resolved 0-based buffer row.
+---@class url-open.RowLink : url-open.Link
+---@field row integer 0-based row the link sits on
+
 --- A Lua pattern or a list of Lua patterns.
 ---@alias url-open.Parser.Pattern string|string[]
 

@@ -1,6 +1,10 @@
 local pairs, tonumber, setmetatable = pairs, tonumber, setmetatable
-local huge, max, min = math.huge, math.max, math.min
-local tbl_sort = table.sort
+local math_huge, math_max, math_min = math.huge, math.max, math.min
+local tbl_sort, tbl_insert, tbl_move = table.sort, table.insert, table.move
+
+local bit = bit or require("bit")
+local rshift = bit.rshift
+
 local api, fn, defer_fn = vim.api, vim.fn, vim.defer_fn
 
 local nvim_buf_set_extmark = api.nvim_buf_set_extmark
@@ -8,8 +12,16 @@ local nvim_buf_del_extmark = api.nvim_buf_del_extmark
 local nvim_buf_get_extmarks = api.nvim_buf_get_extmarks
 local nvim_buf_clear_namespace = api.nvim_buf_clear_namespace
 
-local Scanner = require("url-open.scanner")
 local Highlights = require("url-open.highlights")
+
+---@module "url-open.scanner"
+local Scanner = {}
+setmetatable(Scanner, {
+    __index = function(_, key)
+        Scanner = require("url-open.scanner")
+        return Scanner[key]
+    end,
+})
 
 local Config = require("url-open.config")
 local config = Config.current
@@ -24,6 +36,12 @@ local DEBOUNCE_MS = 100
 
 ---@class url-open.decorator
 local M = {}
+
+--- @param bufnr integer
+--- @return integer
+local function resolve_bufnr(bufnr)
+    return bufnr == 0 and api.nvim_get_current_buf() or bufnr
+end
 
 -- ============================================================================
 -- Extmarks
@@ -46,6 +64,8 @@ local function draw(bufnr, ns, link, hl_group, id)
         id = id,
         end_col = link.col_end,
         hl_group = hl_group,
+        invalidate = true,
+        undo_restore = false,
         strict = false,
     })
 end
@@ -155,8 +175,8 @@ end
 -- ============================================================================
 
 --- @class(private) url-open.decorator.DirtyRange
---- @field first integer 0-based inclusive row
---- @field last number 0-based exclusive row, possibly math.huge
+--- @field [1] integer 0-based inclusive row
+--- @field [2] number 0-based exclusive row, possibly math.huge
 
 --- @class(private) url-open.decorator.BufferState
 --- @field token table|nil set while attached; rejects stale attach callbacks
@@ -219,8 +239,7 @@ local function clear_active()
 end
 
 local function forget_cursor()
-    cursor.win, cursor.bufnr, cursor.row, cursor.link, cursor.mark, cursor.dirty =
-        nil, nil, nil, nil, nil, nil
+    require("table.clear")(cursor)
 end
 
 --- Remove the highlight and forget the row. With `bufnr`, only if it owns them.
@@ -328,14 +347,23 @@ end
 --- @return integer|nil first
 --- @return integer|nil last
 local function visible_rows(win, line_count)
-    local info = fn.getwininfo(win)[1]
-    if not info then return nil, nil end
+    -- `line(expr, winid)` is window-specific; returns 0 for invalid window.
+    local first_line = fn.line("w0", win)
+    local last_line = fn.line("w$", win)
+    if first_line == 0 or last_line == 0 then
+        return nil
+    end
 
-    local first = info.topline - 1
-    local last = min(info.botline, line_count)
-    if first >= last then return nil, nil end
+    -- `w0` is 1-based; subtract 1 for 0-based inclusive.
+    -- `w$` is 1-based inclusive; that value is also a 0-based exclusive end.
+    local first_row = first_line - 1
+    local last_row = math_min(last_line, line_count)
 
-    return first, last
+    if first_row >= last_row then
+        return nil
+    end
+
+    return first_row, last_row
 end
 
 --- Redraw the links of a row range. The buffer must be valid and loaded.
@@ -355,75 +383,93 @@ local function draw_range(bufnr, first_row, last_row, parsers, parser_count)
 end
 
 -- ============================================================================
--- Debounced flush
+-- Deferred flush
 -- ============================================================================
 
---- Dirty rows clipped to every window showing the buffer, sorted by start.
---- @param bufnr integer
---- @param dirty url-open.decorator.DirtyRange[]
---- @return integer[][] ranges
---- @return integer count
-local function visible_dirty_ranges(bufnr, dirty)
-    local line_count = api.nvim_buf_line_count(bufnr)
-    local ranges, count = {}, 0
+--- @param a integer[]
+--- @param b integer[]
+--- @return boolean
+local function range_starts_before(a, b)
+    return a[1] < b[1]
+end
 
+--- Collect merged visible row ranges for a buffer in the current tabpage.
+---@param bufnr integer
+---@return integer[][] ranges
+---@return integer count
+local function collect_visible_ranges(bufnr)
+    local line_count = api.nvim_buf_line_count(bufnr)
     local wins = api.nvim_tabpage_list_wins(0)
+    local ranges, raw_count = {}, 0
+
     for i = 1, #wins do
         local win = wins[i]
         if api.nvim_win_get_buf(win) == bufnr then
-            local first, last = visible_rows(win, line_count)
-            if first then
-                --- @cast last integer
-                for k = 1, #dirty do
-                    local from = max(first, dirty[k].first)
-                    local to = min(last, dirty[k].last)
-                    if from < to then
-                        count = count + 1
-                        ranges[count] = { from, to }
-                    end
-                end
+            local first_row, last_row = visible_rows(win, line_count)
+            if first_row then
+                --- @cast last_row integer
+                raw_count = raw_count + 1
+                ranges[raw_count] = { first_row, last_row }
             end
         end
     end
 
-    if count > 1 then tbl_sort(ranges, function(a, b) return a[1] < b[1] end) end
-    return ranges, count
+    if raw_count < 2 then return ranges, raw_count end
+
+    tbl_sort(ranges, range_starts_before)
+
+    local merged_count = 1
+    for i = 2, raw_count do
+        local current = ranges[merged_count]
+        local next_range = ranges[i]
+        if next_range[1] <= current[2] then
+            if next_range[2] > current[2] then current[2] = next_range[2] end
+        else
+            merged_count = merged_count + 1
+            ranges[merged_count] = next_range
+        end
+    end
+
+    for i = merged_count + 1, raw_count do ranges[i] = nil end
+    return ranges, merged_count
 end
 
---- Draw the dirty rows that are visible, then refresh the cursor link if needed.
---- @param bufnr integer
---- @param expected url-open.decorator.DirtyRange[] the batch this timer was created for
-local function flush(bufnr, expected)
+--- Draw dirty rows that are currently visible, then refresh cursor link if needed.
+---@param bufnr integer
+---@param dirty_ranges url-open.decorator.DirtyRange[]
+local function flush_dirty(bufnr, dirty_ranges)
     local state = buffers[bufnr]
-    if state.dirty ~= expected then return end -- stale timer
-
-    state.dirty = nil                          -- consume first so callbacks can queue a new batch
+    if state.dirty ~= dirty_ranges then return end -- stale timer
+    state.dirty = nil -- consume before rendering
 
     if not enabled or not api.nvim_buf_is_loaded(bufnr) then return end
-
     if is_skipped(bufnr) then
         clear_buffer(bufnr)
         return
     end
 
-    local ranges, range_count = visible_dirty_ranges(bufnr, expected)
+    local visible_ranges, visible_count = collect_visible_ranges(bufnr)
+    if visible_count == 0 then return end
 
-    if range_count > 0 then
-        local parsers, parser_count = Scanner.enabled_parsers(bufnr)
-        local first, last = ranges[1][1], ranges[1][2]
+    local parsers, parser_count = Scanner.enabled_parsers(bufnr)
+    local dirty_count = #dirty_ranges
+    local visible_i, dirty_i = 1, 1
 
-        -- Merge touching ranges so each stretch is drawn once.
-        for i = 2, range_count do
-            local range = ranges[i]
-            if range[1] <= last then
-                if range[2] > last then last = range[2] end
-            else
-                draw_range(bufnr, first, last, parsers, parser_count)
-                first, last = range[1], range[2]
-            end
+    while visible_i <= visible_count and dirty_i <= dirty_count do
+        local visible = visible_ranges[visible_i]
+        local dirty = dirty_ranges[dirty_i]
+        local first_row = math_max(visible[1], dirty[1])
+        local last_row = math_min(visible[2], dirty[2])
+
+        if first_row < last_row then
+            draw_range(bufnr, first_row, last_row, parsers, parser_count)
         end
 
-        draw_range(bufnr, first, last, parsers, parser_count)
+        if visible[2] < dirty[2] then
+            visible_i = visible_i + 1
+        else
+            dirty_i = dirty_i + 1
+        end
     end
 
     if cursor.bufnr == bufnr and cursor.dirty and api.nvim_get_current_buf() == bufnr then
@@ -431,40 +477,71 @@ local function flush(bufnr, expected)
     end
 end
 
---- Queue rows for the next flush. The first call starts the timer; later calls
---- merge into the same batch without restarting it.
---- @param bufnr integer
---- @param first_row integer
---- @param last_row number exclusive, possibly math.huge
-local function mark_dirty(bufnr, first_row, last_row)
+--- Queue rows for the next flush. Keeps dirty ranges sorted/non-overlapping/non-adjacent.
+---@param bufnr integer
+---@param first_row integer
+---@param last_row number exclusive, possibly math.huge
+---@param immediate? boolean
+local function mark_dirty(bufnr, first_row, last_row, immediate)
+    if first_row >= last_row then return end
+
     local state = buffers[bufnr]
-    local dirty = state.dirty
-
-    if not dirty then
-        dirty = {}
-        state.dirty = dirty
-        defer_fn(function() flush(bufnr, dirty) end, DEBOUNCE_MS)
+    local ranges = state.dirty
+    local is_new = ranges == nil
+    if is_new then
+        ranges = {}
+        state.dirty = ranges
     end
+    --- @cast ranges url-open.decorator.DirtyRange[]
+    local count = #ranges
 
-    -- Absorb every overlapping or touching range into the new one.
-    local i = #dirty
-    while i > 0 do
-        local range = dirty[i]
-
-        if first_row <= range.last and last_row >= range.first then
-            first_row = min(first_row, range.first)
-            last_row = max(last_row, range.last)
-
-            local last_index = #dirty
-            dirty[i] = dirty[last_index]
-            dirty[last_index] = nil
-            i = #dirty
+    local lo, hi = 1, count + 1
+    while lo < hi do
+        local mid = rshift(lo + hi, 1)
+        if ranges[mid][2] < first_row then
+            lo = mid + 1
         else
-            i = i - 1
+            hi = mid
         end
     end
 
-    dirty[#dirty + 1] = { first = first_row, last = last_row }
+    hi = lo
+    while hi <= count and ranges[hi][1] <= last_row do
+        hi = hi + 1
+    end
+
+    local touched = hi - lo
+    if touched == 0 then
+        tbl_insert(ranges, lo, { first_row, last_row })
+    else
+        local range = ranges[lo]
+        range[1] = math_min(range[1], first_row)
+        range[2] = math_max(ranges[hi - 1][2], last_row)
+
+        local shift = touched - 1
+        if shift > 0 then
+            local dst = lo + 1
+            if tbl_move then
+                tbl_move(ranges, hi, count + shift, dst)
+            else
+                for i = dst, count do ranges[i] = ranges[i + shift] end
+            end
+        end
+    end
+
+    local dispatch = function()
+        flush_dirty(bufnr, ranges)
+    end
+
+    if immediate then
+        if vim.in_fast_event() then
+            vim.schedule(dispatch)
+        else
+            flush_dirty(bufnr, ranges)
+        end
+    elseif is_new then
+        defer_fn(dispatch, DEBOUNCE_MS)
+    end
 end
 
 -- ============================================================================
@@ -493,7 +570,7 @@ local function attach(bufnr)
             -- the viewport were never drawn, so a structural change dirties
             -- everything below (clipped to the viewport at flush time).
             local structural = last_row ~= new_last_row
-            mark_dirty(buf, first_row, structural and huge or max(new_last_row, first_row + 1))
+            mark_dirty(buf, first_row, structural and math_huge or math_max(new_last_row, first_row + 1))
 
             Scanner.on_edit(buf, tick, first_row, last_row, new_last_row)
 
@@ -518,13 +595,17 @@ local function attach(bufnr)
                 return
             end
 
-            mark_dirty(buf, 0, huge)
+            mark_dirty(buf, 0, math_huge)
             Scanner.invalidate(buf)
             if cursor.bufnr == buf then cursor.dirty = true end
         end,
 
         -- One attachment per buffer, so no token check is needed here.
-        on_detach = function(_, buf) forget_buffer(buf) end,
+        on_detach = function(_, buf)
+            if buffers[buf].token == token then
+                forget_buffer(buf)
+            end
+        end,
     })
 
     if ok then buffers[bufnr].token = token end
@@ -587,10 +668,10 @@ local function schedule_scrolled_window(win, change)
         mark_dirty(bufnr, first_row, last_row)
     elseif delta < 0 then
         -- Scrolled up: `-delta` new rows at the top.
-        mark_dirty(bufnr, first_row, min(last_row, first_row - delta))
+        mark_dirty(bufnr, first_row, math_min(last_row, first_row - delta))
     elseif delta > 0 then
         -- Scrolled down: `delta` new rows at the bottom.
-        mark_dirty(bufnr, max(first_row, last_row - delta), last_row)
+        mark_dirty(bufnr, math_max(first_row, last_row - delta), last_row)
     end
     -- delta == 0: no new lines (e.g. horizontal scroll), nothing to do.
 end
@@ -621,39 +702,37 @@ end
 -- Public API
 -- ============================================================================
 
---- @param bufnr? integer
---- @return integer|nil
-local function resolve_bufnr(bufnr)
-    if bufnr == 0 then return api.nvim_get_current_buf() end
-    return bufnr
-end
-
 
 --- Enable highlighting. No argument: everywhere. With `bufnr` (0 = current):
 --- only that buffer.
 --- @param bufnr? integer
 function M.enable(bufnr)
-    bufnr = resolve_bufnr(bufnr)
-
     if bufnr then
+        bufnr = resolve_bufnr(bufnr)
         if not api.nvim_buf_is_valid(bufnr) then return end
         buffers[bufnr].disabled = nil
         if enabled then
             schedule_tab(bufnr)
-            if api.nvim_get_current_buf() == bufnr then update_active(true) end
+            if api.nvim_get_current_buf() == bufnr then
+                update_active(true)
+            end
         end
         return
     end
 
     -- Only `disabled` is reset: `token` and `dirty` must survive.
-    for _, state in pairs(buffers) do state.disabled = nil end
-    if enabled then
-        schedule_tab()
-        update_active(true)
-        return
+    for _, state in pairs(buffers) do
+        state.disabled = nil
     end
 
+    schedule_tab()
+    update_active(true)
+
+    if enabled then
+        return
+    end
     enabled = true
+
     api.nvim_create_autocmd({
         "BufWipeout",
         "BufWinEnter",
@@ -682,30 +761,31 @@ function M.enable(bufnr)
         end,
     })
 
-    schedule_tab()
-    update_active()
 end
 
 --- Re-scan visible rows in a window.
----@param win? integer 0 or nil for current window
+---@param win integer 0 or nil for current window
 function M.refresh(win)
-    if not enabled then return end
-    win = (win == nil or win == 0) and api.nvim_get_current_win() or win
+    vim.validate("win", win, "number")
+    if not enabled then
+        require("witch-colors.notifier").warn("Witch-colors is not enabled.")
+        return
+    end
+    win = win == 0 and api.nvim_get_current_win() or win
     schedule_window(win)
     update_active(true)
 end
 
 --- Mark buffer rows for re-scan/highlight refresh.
 --- Useful for async producers that update link data.
----@param bufnr? integer 0 or nil for current buffer
+---@param bufnr integer 0 or nil for current buffer
 ---@param first_row? integer 0-based inclusive (default 0)
 ---@param last_row? integer|number 0-based exclusive (default: end of buffer)
 function M.invalidate(bufnr, first_row, last_row)
+    vim.validate("bufnr", bufnr, "number")
     if not enabled then return end
-    bufnr = resolve_bufnr(bufnr) or api.nvim_get_current_buf()
-    if not api.nvim_buf_is_loaded(bufnr) or is_skipped(bufnr) then return end
-    attach(bufnr)
-    mark_dirty(bufnr, first_row or 0, last_row or huge)
+    bufnr = resolve_bufnr(bufnr)
+    mark_dirty(bufnr, first_row or 0, last_row or math_huge)
     if cursor.bufnr == bufnr then cursor.dirty = true end
 end
 
@@ -713,8 +793,8 @@ end
 --- only that buffer, until it is wiped or `enable` is called for it.
 --- @param bufnr? integer
 function M.disable(bufnr)
-    bufnr = resolve_bufnr(bufnr)
     if bufnr then
+        bufnr = resolve_bufnr(bufnr)
         if not api.nvim_buf_is_valid(bufnr) then return end
         buffers[bufnr].disabled = true
         clear_buffer(bufnr)
