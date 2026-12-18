@@ -178,10 +178,20 @@ local enabled = false
 --- @type url-open.decorator.Cursor
 local cursor = {}
 
+local INVALID_BUFFER_STATE = setmetatable({}, {
+    __newindex = function()
+        error("url-open: cannot set state for an invalid buffer")
+    end,
+})
+
 --- Buffer number to state, created on first index. Never nil.
+--- Invalid buffer numbers return a shared read-only sentinel (no leak).
 --- @type table<integer, url-open.decorator.BufferState>
 local buffers = setmetatable({}, {
     __index = function(t, bufnr)
+        if not api.nvim_buf_is_valid(bufnr) then
+            return INVALID_BUFFER_STATE
+        end
         local state = {}
         t[bufnr] = state
         return state
@@ -524,12 +534,13 @@ end
 -- Window scheduling
 -- ============================================================================
 
---- Queue a window's visible rows. With a `WinScrolled` delta, only the strips
---- that were not visible before are queued.
---- @param win integer
---- @param change? { topline?: integer, botline?: integer }
-local function schedule_window(win, change)
-    if not api.nvim_win_is_valid(win) then return end
+--- Run shared checks and read the window's visible range.
+---@param win integer
+---@return integer|nil bufnr
+---@return integer|nil first_row 0-based inclusive
+---@return integer|nil last_row 0-based exclusive
+local function prepare_window(win)
+    if not enabled or not api.nvim_win_is_valid(win) then return end
 
     local bufnr = api.nvim_win_get_buf(win)
     if not api.nvim_buf_is_loaded(bufnr) then return end
@@ -539,21 +550,49 @@ local function schedule_window(win, change)
         return
     end
 
-    local first, last = visible_rows(win, api.nvim_buf_line_count(bufnr))
-    if not first then return end
-    --- @cast last integer
+    local first_row, last_row = visible_rows(win, api.nvim_buf_line_count(bufnr))
+    if not first_row then return end
+    --- @cast last_row integer
 
     attach(bufnr)
+    return bufnr, first_row, last_row
+end
 
-    local delta_top, delta_bottom = change and change.topline, change and change.botline
-    if not (delta_top and delta_bottom) then
-        mark_dirty(bufnr, first, last)
-        return
+--- Queue the whole visible range of a window.
+---@param win integer
+local function schedule_window(win)
+    local bufnr, first_row, last_row = prepare_window(win)
+    if not bufnr then return end
+    --- @cast first_row integer
+    --- @cast last_row integer
+    mark_dirty(bufnr, first_row, last_row)
+end
+
+--- Queue the rows newly exposed in a window reported by WinScrolled.
+---
+--- Assumes the bottom moved by as many lines as the top (`change.topline`).
+---
+---@param win integer
+---@param change { topline: integer, width: integer, height: integer }
+local function schedule_scrolled_window(win, change)
+    local bufnr, first_row, last_row = prepare_window(win)
+    if not bufnr then return end
+    --- @cast first_row integer
+    --- @cast last_row integer
+
+    local delta = change.topline
+
+    if change.width ~= 0 or change.height ~= 0 then
+        -- Resized: queue everything visible.
+        mark_dirty(bufnr, first_row, last_row)
+    elseif delta < 0 then
+        -- Scrolled up: `-delta` new rows at the top.
+        mark_dirty(bufnr, first_row, min(last_row, first_row - delta))
+    elseif delta > 0 then
+        -- Scrolled down: `delta` new rows at the bottom.
+        mark_dirty(bufnr, max(first_row, last_row - delta), last_row)
     end
-
-    local old_first, old_last = first - delta_top, last - delta_bottom
-    if first < old_first then mark_dirty(bufnr, first, min(last, old_first)) end
-    if last > old_last then mark_dirty(bufnr, max(first, old_last), last) end
+    -- delta == 0: no new lines (e.g. horizontal scroll), nothing to do.
 end
 
 --- Queue every window of the current tab, or only those showing `bufnr`.
@@ -563,9 +602,18 @@ local function schedule_tab(bufnr)
 
     local wins = api.nvim_tabpage_list_wins(0)
     for i = 1, #wins do
-        if not bufnr or api.nvim_win_get_buf(wins[i]) == bufnr then
-            schedule_window(wins[i])
+        local win = wins[i]
+        if not bufnr or api.nvim_win_get_buf(win) == bufnr then
+            schedule_window(win)
         end
+    end
+end
+
+--- Queue newly exposed rows for windows reported by WinScrolled.
+local function schedule_scrolled_windows()
+    for key, change in pairs(vim.v.event) do
+        local win = key ~= "all" and tonumber(key)
+        if win then schedule_scrolled_window(win, change) end
     end
 end
 
@@ -621,10 +669,7 @@ function M.enable(bufnr)
             if event == "BufWipeout" then
                 buffers[args.buf] = nil
             elseif event == "WinScrolled" then
-                for key, change in pairs(vim.v.event) do
-                    local win = key ~= "all" and tonumber(key)
-                    if win then schedule_window(win, change) end
-                end
+                schedule_scrolled_windows()
             elseif event == "TabEnter" then
                 schedule_tab()
                 update_active()
@@ -669,10 +714,8 @@ end
 --- @param bufnr? integer
 function M.disable(bufnr)
     bufnr = resolve_bufnr(bufnr)
-
     if bufnr then
         if not api.nvim_buf_is_valid(bufnr) then return end
-
         buffers[bufnr].disabled = true
         clear_buffer(bufnr)
         return
