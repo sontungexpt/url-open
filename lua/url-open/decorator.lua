@@ -12,7 +12,15 @@ local nvim_buf_del_extmark = api.nvim_buf_del_extmark
 local nvim_buf_get_extmarks = api.nvim_buf_get_extmarks
 local nvim_buf_clear_namespace = api.nvim_buf_clear_namespace
 
-local Highlights = require("url-open.highlights")
+---@module "url-open.highlights"
+local Highlights = {}
+setmetatable(Highlights, {
+    __index = function(_, key)
+        Highlights = require("url-open.highlights")
+        Highlights.ensure("links")
+        return Highlights[key]
+    end,
+})
 
 ---@module "url-open.scanner"
 local Scanner = {}
@@ -26,8 +34,6 @@ setmetatable(Scanner, {
 local Config = require("url-open.config")
 local config = Config.current
 local is_excluded = Config.is_excluded
-
-Highlights.ensure("links")
 
 local AUGROUP = "url-open.decorator"
 local LINK_NS = api.nvim_create_namespace("url-open.link")
@@ -53,7 +59,7 @@ end
 --- Draw one extmark, or move an existing one when `id` is given.
 --- @param bufnr integer
 --- @param ns integer
---- @param link url-open.Link
+--- @param link url-open.ResolvedLink
 --- @param hl_group string
 --- @param id? integer
 --- @return integer id
@@ -73,7 +79,7 @@ end
 --- Highlight the link under the cursor. Pass the previous id to move the mark
 --- in place. Always uses the active group, even if a parser set `link.hl_group`.
 --- @param bufnr integer
---- @param link url-open.Link
+--- @param link url-open.ResolvedLink
 --- @param id? integer
 --- @return integer id
 local function set_active_mark(bufnr, link, id)
@@ -440,7 +446,7 @@ end
 local function flush_dirty(bufnr, dirty_ranges)
     local state = buffers[bufnr]
     if state.dirty ~= dirty_ranges then return end -- stale timer
-    state.dirty = nil -- consume before rendering
+    state.dirty = nil                              -- consume before rendering
 
     if not enabled or not api.nvim_buf_is_loaded(bufnr) then return end
     if is_skipped(bufnr) then
@@ -760,7 +766,6 @@ function M.enable(bufnr)
             end
         end,
     })
-
 end
 
 --- Re-scan visible rows in a window.

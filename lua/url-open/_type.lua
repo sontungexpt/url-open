@@ -23,7 +23,7 @@
 ---@field priority? number lower wins overlaps; overrides the parser's default priority
 
 --- A link with a resolved 0-based buffer row.
----@class url-open.RowLink : url-open.Link
+---@class url-open.ResolvedLink : url-open.Link
 ---@field row integer 0-based row the link sits on
 
 --- A Lua pattern or a list of Lua patterns.
