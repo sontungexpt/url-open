@@ -75,7 +75,7 @@ require("url-open").setup({
           cache[bufnr] = { links = {} }
           -- fetch async, then update cache and refresh:
           -- cache[bufnr].links = ...
-          -- require("url-open").invalidate_highlighting(bufnr)
+          -- require("url-open").invalidate(bufnr)
           return nil
         end
 
@@ -289,7 +289,7 @@ A parser can use `pattern + resolve`, `parse`, or both.
 - When data is stale/missing, start async refresh and then call:
 
 ```lua
-require("url-open").invalidate_highlighting(bufnr, first_row, last_row)
+require("url-open").invalidate(bufnr, first_row, last_row)
 ```
 
 - `attach()` runs when provider becomes enabled; `detach()` runs when it becomes disabled.
@@ -403,7 +403,7 @@ require("url-open").setup({
                 { row = 0, col_start = 0, col_end = 4, target = "https://example.com", kind = "url" },
               },
             }
-            require("url-open").invalidate_highlighting(bufnr)
+            require("url-open").invalidate(bufnr)
           end)
           return nil
         end

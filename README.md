@@ -582,14 +582,17 @@ url_open.disable_highlighting(0)      -- disable only the current buffer
 url_open.disable_highlighting(bufnr)  -- disable only that buffer
 url_open.refresh_highlighting(0)                   -- re-scan visible rows in the current window
 url_open.refresh_highlighting(win)                 -- re-scan visible rows in a window
-url_open.invalidate_highlighting(0)                -- mark current buffer dirty (re-scan)
-url_open.invalidate_highlighting(bufnr, first, last) -- mark buffer range dirty (0-based, exclusive end)
+url_open.invalidate_highlighting(0)                -- mark buffer rows dirty (refresh highlights if enabled)
+url_open.invalidate_highlighting(bufnr, first, last) -- mark range dirty (0-based, exclusive end)
+url_open.invalidate(0)                             -- clear scanner cache + refresh highlights
+url_open.invalidate(bufnr, first, last)            -- same, for a range
 ```
 
 For `enable_highlighting`/`disable_highlighting`, `nil` applies globally, `0`
 means the current buffer, and any other number targets that buffer.
-`refresh_highlighting(win)` and `invalidate_highlighting(bufnr, ...)` require a
-window/buffer number (`0` for current).
+`refresh_highlighting(win)` requires a window number (`0` for current).
+`invalidate_highlighting(bufnr, ...)` and `invalidate(bufnr, ...)` require a
+buffer number (`0` for current).
 
 No user commands are registered. Native mappings are created by default;
 see [Native keymap](#native-keymap) to replace or disable them.
@@ -679,7 +682,7 @@ require("url-open").setup({
 })
 ```
 
-For async providers: return cached data now, fetch in background, then call `require("url-open").invalidate_highlighting(bufnr)`. See [COOKBOOK.md](./COOKBOOK.md).
+For async providers: return cached data now, fetch in background, then call `require("url-open").invalidate(bufnr)`. See [COOKBOOK.md](./COOKBOOK.md).
 
 > **Field placement (recommended):** in setup spec put `enabled`, `path`, `config`; in lazy module put behavior (`pattern/resolve/parse` or `attach/detach/provide`, plus `priority`/`hl_group`/`verify_on_conflict`). Specs can contain any fields, but this keeps loading lazy.
 

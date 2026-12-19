@@ -576,7 +576,7 @@ end
 
 --- Attach to a buffer once for the module lifetime.
 --- @param bufnr integer
-local function attach(bufnr)
+local function attach_buffer(bufnr)
     if buffers[bufnr].token then return end
 
     local token = {}
@@ -659,7 +659,7 @@ local function prepare_window(win)
     if not first_row then return end
     --- @cast last_row integer
 
-    attach(bufnr)
+    attach_buffer(bufnr)
     return bufnr, first_row, last_row
 end
 
@@ -803,19 +803,18 @@ end
 function M.invalidate(bufnr, first_row, last_row)
     vim.validate("bufnr", bufnr, "number")
     if not enabled then return end
-
-    bufnr = resolve_bufnr(bufnr)
     first_row = first_row or 0
     last_row = last_row or math_huge
-    mark_dirty(bufnr, first_row, last_row)
 
+    bufnr = resolve_bufnr(bufnr)
     if cursor.bufnr == bufnr then
         local row = cursor.row
         if row and row >= first_row and row < last_row then
             cursor.dirty = true
-            Scanner.invalidate(bufnr)
+            update_active(true)
         end
     end
+    mark_dirty(bufnr, first_row, last_row)
 end
 
 --- Disable highlighting. No argument: everywhere. With `bufnr` (0 = current):
@@ -845,7 +844,6 @@ function M.disable(bufnr)
     end
 
     forget_cursor()
-    Scanner.detach_providers()
 
     pcall(api.nvim_del_augroup_by_name, AUGROUP)
 end

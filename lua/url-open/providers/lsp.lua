@@ -121,7 +121,7 @@ local function request(bufnr)
                     entry.links = merged
                     entry.tick = api.nvim_buf_get_changedtick(bufnr)
                     entry.pending = false
-                    require("url-open.decorator").invalidate(bufnr)
+                    require("url-open").invalidate(bufnr)
 
                     if entry.queued then
                         entry.queued = false

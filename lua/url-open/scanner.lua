@@ -631,6 +631,7 @@ local row_cache = { bufnr = nil, row = nil, tick = nil, links = nil }
 function M.row_links(bufnr, row, force)
     local tick = api.nvim_buf_get_changedtick(bufnr)
 
+
     if not force and row_cache.bufnr == bufnr and row_cache.row == row and row_cache.tick == tick then
         return row_cache.links
     end
