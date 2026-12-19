@@ -620,54 +620,7 @@ end
 -- ============================================================================
 
 --- One parsed row. It is valid only while `tick` equals the buffer's changedtick.
-local row_cache = { bufnr = nil, row = nil, tick = nil, links = nil, token = nil }
-
-local function detach_cache_watcher()
-    row_cache.token = nil
-end
-
-local function clear_row_cache(bufnr)
-    if bufnr and row_cache.bufnr ~= bufnr then return end
-    row_cache.bufnr, row_cache.row, row_cache.tick, row_cache.links, row_cache.token = nil, nil, nil, nil, nil
-end
-
-local function attach_cache_watcher(bufnr)
-    if row_cache.bufnr == bufnr and row_cache.token then return end
-
-    local token = {}
-    local ok = api.nvim_buf_attach(bufnr, false, {
-        on_lines = function(_, buf, tick, first_row, last_row, new_last_row)
-            if row_cache.bufnr ~= buf or row_cache.token ~= token then return true end
-            if not row_cache.row then return end
-
-            if first_row <= row_cache.row and (row_cache.row < last_row or last_row ~= new_last_row) then
-                row_cache.tick = nil
-            elseif row_cache.tick then
-                row_cache.tick = tick
-            end
-        end,
-
-        on_changedtick = function(_, buf, tick)
-            if row_cache.bufnr ~= buf or row_cache.token ~= token then return end
-            if row_cache.tick then row_cache.tick = tick end
-        end,
-
-        on_reload = function(_, buf)
-            if row_cache.bufnr ~= buf or row_cache.token ~= token then return end
-            row_cache.tick = nil
-        end,
-
-        on_detach = function(_, buf)
-            if row_cache.bufnr ~= buf or row_cache.token ~= token then return end
-            row_cache.token = nil
-            row_cache.tick = nil
-        end,
-    })
-
-    if ok then
-        row_cache.bufnr, row_cache.token = bufnr, token
-    end
-end
+local row_cache = { bufnr = nil, row = nil, tick = nil, links = nil }
 
 --- Links of one row, parsed at most once per change.
 --- @param bufnr integer
@@ -684,11 +637,6 @@ function M.row_links(bufnr, row, force)
     local parsers = M.enabled_parsers(bufnr)
     local providers = M.enabled_providers(bufnr)
     local links = M.collect_links(bufnr, row, row + 1, parsers, providers)
-
-    if row_cache.bufnr ~= bufnr or not row_cache.token then
-        detach_cache_watcher()
-        attach_cache_watcher(bufnr)
-    end
 
     row_cache.bufnr, row_cache.row, row_cache.tick, row_cache.links = bufnr, row, tick, links
     return links
@@ -707,7 +655,8 @@ end
 --- Drop the cache (reload, buffer gone). Omit `bufnr` to always drop it.
 --- @param bufnr? integer
 function M.invalidate(bufnr)
-    clear_row_cache(bufnr)
+    if bufnr and row_cache.bufnr ~= bufnr then return end
+    row_cache.bufnr, row_cache.row, row_cache.tick, row_cache.links = nil, nil, nil, nil
 end
 
 return M
