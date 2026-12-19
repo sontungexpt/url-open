@@ -810,10 +810,9 @@ require("url-open").setup({
 
 ## Contributing
 
-Because I follow minimalism, I only support the features I actually use.
-
-If you need more, open an issue or pull request with a clear example of the
-link you want opened.
+Issues and pull requests are welcome. For feature requests or parser ideas,
+include a clear example of the link/text you want supported and the expected
+result.
 
 ## License
 
