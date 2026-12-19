@@ -219,9 +219,7 @@ require("url-open").setup({
         },
     },
 
-    -- Cache/event-driven link sources. `provide()` returns cached links for a
-    -- range; call `require("url-open").invalidate_highlighting(bufnr)` after
-    -- async updates.
+    -- Link providers (see "Providers").
     providers = {
         lsp = {
             path = "url-open.providers.lsp",
