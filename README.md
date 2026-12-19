@@ -24,7 +24,7 @@ https://github.com/user-attachments/assets/35026989-32fa-412c-a057-c421171cb370
 - 📁 **Local paths** — `~/file`, absolute, Windows drive/UNC, env-var, and relative paths
 - 🎯 **Cursor control** — exact match or the familiar next-link-on-the-row behavior
 - ⌨️ **Native `gx`** — created by default; disable it and bind your own if you prefer
-- 🧩 **Custom parsers** — add your own ticket, issue, or docs links in one table entry
+- 🧩 **Custom parsers/providers** — add your own link sources in one table entry
 
 ## Requirements
 
@@ -50,7 +50,7 @@ vim.pack.add({
 require("url-open").setup({})
 ```
 
-No configuration is required — `opts = {}` enables all built-in parsers and creates a native `gx` mapping. You can also call `open_url_under_cursor()` directly.
+No configuration is required — `opts = {}` uses the default config and creates a native `gx` mapping. You can also call `open_url_under_cursor()` directly.
 
 ## Setup
 
@@ -104,32 +104,33 @@ require("url-open").setup({
 
     -- Buffers where detection and highlighting are skipped.
     excluded = {
-        filetypes = { "NvimTree", "neo-tree", "oil", "TelescopePrompt", "notify" },
-        buftypes  = { "terminal", "prompt" },
+        filetypes = { "NvimTree", "neo-tree", "oil", "notify" },
+        buftypes  = { "prompt" },
         buffer = nil, -- or function(bufnr) return true end to skip a buffer
     },
 
-    -- Built-in parsers. All are enabled by default.
+    -- Built-in parsers.
     parsers = {
-        -- Any file: schemes, autolinks, Markdown links
+        --- Priority starts from 100000
         urls = {
             path = "url-open.parsers.urls",
             enabled = true,
-            priority = 1,
+            priority = 100000,
         },
 
-        -- Any file: local filesystem paths
+        -- Any file: local filesystem paths.
         path = {
             path = "url-open.parsers.path",
             enabled = true,
-            priority = 2,
+            priority = 100001,
         },
 
-        -- Neovim / Zsh config folders and any .zshrc
+        -- Neovim / Zsh config folders and any .zshrc.
         github = {
             path = "url-open.parsers.github",
             enabled = function(_, bufname)
-                if vim.fs.basename(bufname) == ".zshrc" then
+                local basename = vim.fs.basename(bufname)
+                if basename == ".zshrc" then
                     return true
                 end
 
@@ -146,85 +147,85 @@ require("url-open").setup({
 
                 return false
             end,
-            priority = 3,
+            priority = 100002,
         },
 
         npm = {
             path = "url-open.parsers.npm",
             enabled = "package%.json$",
-            priority = 4,
         },
 
         brew = {
             path = "url-open.parsers.brew",
             enabled = "Brewfile$",
-            priority = 5,
         },
 
         cargo = {
             path = "url-open.parsers.cargo",
             enabled = "Cargo%.toml$",
-            priority = 6,
         },
 
         rubygems = {
             path = "url-open.parsers.rubygems",
             enabled = { "Gemfile$", "gems%.rb$" },
-            priority = 7,
         },
 
         docker = {
             path = "url-open.parsers.docker",
             enabled = { "Dockerfile$", "Containerfile$" },
-            priority = 8,
         },
 
         pypi = {
             path = "url-open.parsers.pypi",
             enabled = { "requirements.*%.txt$", "pyproject%.toml$", "Pipfile$" },
-            priority = 9,
         },
 
         go = {
             path = "url-open.parsers.go",
             enabled = "go%.mod$",
-            priority = 10,
         },
 
         composer = {
             path = "url-open.parsers.composer",
             enabled = "composer%.json$",
-            priority = 11,
         },
 
         nuget = {
             path = "url-open.parsers.nuget",
             enabled = { "%.csproj$", "%.fsproj$", "%.vbproj$", "packages%.config$" },
-            priority = 12,
         },
 
+        -- Java and Kotlin Maven dependencies.
         maven = {
             path = "url-open.parsers.jvm.maven",
             enabled = "pom%.xml$",
-            priority = 13,
         },
 
+        -- Java and Kotlin Gradle dependencies (Groovy and Kotlin DSL).
         gradle = {
             path = "url-open.parsers.jvm.gradle",
             enabled = { "%.gradle$", "%.gradle%.kts$" },
-            priority = 14,
         },
 
+        -- Gradle version catalogs (libs.versions.toml).
         gradle_catalog = {
             path = "url-open.parsers.jvm.gradle-catalog",
             enabled = "libs?%.versions?%.toml$",
-            priority = 15,
         },
 
         nix = {
             path = "url-open.parsers.nix",
             enabled = { "%.nix$", "flake%.lock$" },
-            priority = 16,
+        },
+    },
+
+    -- Cache/event-driven link sources. `provide()` returns cached links for a
+    -- range; call `require("url-open").invalidate_highlighting(bufnr)` after
+    -- async updates.
+    providers = {
+        lsp = {
+            path = "url-open.providers.lsp",
+            enabled = false,
         },
     },
 })
@@ -510,14 +511,14 @@ require("url-open").setup({
 
 ## Skipped buffers
 
-Explorers, prompts, terminals, and notifications are skipped by default. To
-replace the lists:
+Explorers, prompts, and notifications are skipped by default. To replace the
+lists:
 
 ```lua
 require("url-open").setup({
     excluded = {
-        filetypes = { "NvimTree", "neo-tree", "oil", "TelescopePrompt", "notify" },
-        buftypes  = { "terminal", "prompt" },
+        filetypes = { "NvimTree", "neo-tree", "oil", "notify" },
+        buftypes  = { "prompt" },
         buffer = function(bufnr)
             return false -- return true to skip this buffer
         end,
@@ -581,17 +582,17 @@ Control fields (`name`, `enabled`, `priority`, `config`, `path`) belong in the
 `parsers` entry. Implementation fields (`pattern`, `resolve`, `parse`,
 `verify_on_conflict`) can be inline there or exported by a lazy parser module.
 
-| Field                 | Type                                                                                                               | Purpose                                                                                                                                                                                                     |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name?`               | `string`                                                                                                           | Parser name. Defaults to the parser's key in `parsers`.                                                                                                                                                     |
-| `enabled?`            | `boolean` \| `string` \| `string[]` \| `fun(bufnr: integer, bufname: string): boolean\|nil`                        | Runs only when `true`, when a Lua pattern matches the buffer name, or when the function returns `true`. Absent means off.                                                                                   |
-| `priority?`           | `number` \| `fun(bufnr: integer): number\|nil`                                                                     | Default priority for this parser's links; lower wins overlaps before span length is considered. Defaults to `999`.                                                                                          |
-| `config?`             | `table<string, any>`                                                                                               | Free-form options passed to your parser (unused by `url-open` itself).                                                                                                                                      |
-| `path?`               | `string`                                                                                                           | Lazy require path to a parser module. The module is loaded on first use.                                                                                                                                    |
-| `pattern?`            | `string` \| `string[]` \| `fun(parser: Parser, line: string, bufnr: integer, row: integer): string\|string[]\|nil` | Lua pattern(s) to search each line with.                                                                                                                                                                    |
-| `resolve?`            | `fun(parser: Parser, match: PatternMatch, line: string, bufnr: integer, row: integer): Link\|nil`                  | Turns one `pattern` match into a `Link`. Optional: without it, the whole match becomes the target. Return `nil` to ignore it.                                                                                  |
-| `verify_on_conflict?` | `fun(parser: Parser, link: Link, bufnr: integer): boolean\|nil`                                                    | Verifies an overlapping match to reject false positives (e.g. a path that does not exist), letting the next candidate be considered. Return `true` to accept; `false` or `nil` lets the next candidate try. |
-| `parse?`              | `fun(parser: Parser, line: string, bufnr: integer, row: integer): Link[]\|nil`                                     | Full control: return every link found in `line`.                                                                                                                                                            |
+| Field                 | Type                                                                                                                                              | Purpose                                                                                                                                                                                                     |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name?`               | `string`                                                                                                                                          | Source name. Defaults to the key in `parsers`/`providers`.                                                                                                                                                  |
+| `enabled?`            | `boolean` \| `string` \| `string[]` \| `fun(bufnr: integer, bufname: string): boolean\|nil`                                                     | Runs only when `true`, when a Lua pattern matches the buffer name, or when the function returns `true`. Absent means off.                                                                                   |
+| `priority?`           | `number` \| `fun(source: url-open.Source, bufnr: integer, link: url-open.ResolvedLink): number\|nil`                                            | Default priority for this source's links; lower wins overlaps before span length is considered. If missing, it falls back to `math.huge`.                                                                   |
+| `config?`             | `table<string, any>`                                                                                                                              | Free-form options passed to your parser/provider (unused by `url-open` itself).                                                                                                                             |
+| `path?`               | `string`                                                                                                                                          | Lazy require path to a parser/provider module. The module is loaded on first use.                                                                                                                           |
+| `pattern?`            | `string` \| `string[]` \| `fun(parser: url-open.ParserSpec, line: string, bufnr: integer, row: integer): url-open.Parser.Pattern\|nil, boolean?` | Lua pattern(s) to search each line with. Function form may return `(patterns, is_final)`; when `is_final` is truthy, later patterns are skipped.                                                            |
+| `resolve?`            | `fun(parser: url-open.ParserSpec, match: url-open.PatternMatch, line: string, bufnr: integer, row: integer): url-open.Link\|nil`                | Turns one `pattern` match into a `Link`. Optional: without it, the whole match becomes the target. Return `nil` to ignore it.                                                                               |
+| `verify_on_conflict?` | `fun(source: url-open.Source, bufnr: integer, link: url-open.ResolvedLink): boolean\|nil`                                                         | Verifies an overlapping match to reject false positives (e.g. a path that does not exist), letting the next candidate be considered. Return `true` to accept; `false` or `nil` lets the next candidate try. |
+| `parse?`              | `fun(parser: url-open.ParserSpec, line: string, bufnr: integer, row: integer): url-open.Link[]\|nil`                                            | Full control: return every link found in `line`.                                                                                                                                                            |
 
 ### Match (`PatternMatch`) and link (`Link`) shapes
 
@@ -624,7 +625,7 @@ Your `parse` or `resolve` must return a link:
 - `kind?`: optional hint, `"url"` or `"path"`. When omitted, url-open auto-detects.
 - `hl_group?`: highlight group; defaults to the built-in `UrlOpenLink` group (`UrlOpenLinkActive` when it is the active link).
 - `row?`: 0-based row override; defaults to the row being parsed.
-- `priority?`: lower wins overlaps; overrides the parser's default priority, then defaults to `999`.
+- `priority?`: lower wins overlaps; overrides the parser/provider's default priority. If missing, resolution falls back to `math.huge`.
 
 ### Example 1: inline `pattern` + `resolve` (ticket ID)
 
@@ -753,7 +754,7 @@ require("url-open").setup({
             priority = 13,
             -- reject links whose target does not exist, so a lower-ranked
             -- candidate can take over the same range
-            verify_on_conflict = function(_, link, bufnr)
+            verify_on_conflict = function(_, bufnr, link)
                 return vim.fn.filereadable(link.target) == 1
             end,
         },
@@ -762,6 +763,39 @@ require("url-open").setup({
 ```
 
 Control fields stay in the config, never in lazy modules.
+
+### Providers (custom link sources)
+
+Providers are cache/event-driven link sources.
+`provide()` must return cached links for the requested range only; when data is
+stale, fetch/update asynchronously and call `invalidate_highlighting()`.
+
+Built-in provider:
+
+- `lsp` (`url-open.providers.lsp`, disabled by default): collects `textDocument/documentLink` results from attached LSP clients that support it. Only links with a `target` are used.
+
+```lua
+require("url-open").setup({
+    providers = {
+        lsp = { enabled = true }, -- enable the built-in LSP provider
+
+        my_provider = {
+            enabled = true, -- or function(bufnr, bufname) / Lua pattern / pattern list
+            priority = 20,
+            attach = function(provider) end,
+            detach = function(provider) end,
+            provide = function(provider, bufnr, first_row, last_row)
+                -- return cached links in [first_row, last_row)
+                return {
+                    { row = first_row, col_start = 0, col_end = 4, target = "https://example.com", kind = "url" },
+                }
+            end,
+        },
+    },
+})
+```
+
+Disable a built-in or custom provider with `providers = { name = false }`.
 
 ## Lua API
 
@@ -776,14 +810,16 @@ url_open.enable_highlighting(bufnr)   -- resume only that buffer
 url_open.disable_highlighting()       -- disable globally, clear all marks
 url_open.disable_highlighting(0)      -- disable only the current buffer
 url_open.disable_highlighting(bufnr)  -- disable only that buffer
-url_open.refresh_highlighting()                    -- re-scan visible rows in current window
+url_open.refresh_highlighting(0)                   -- re-scan visible rows in the current window
 url_open.refresh_highlighting(win)                 -- re-scan visible rows in a window
-url_open.invalidate_highlighting()                 -- mark current buffer dirty (re-scan)
+url_open.invalidate_highlighting(0)                -- mark current buffer dirty (re-scan)
 url_open.invalidate_highlighting(bufnr, first, last) -- mark buffer range dirty (0-based, exclusive end)
 ```
 
-Both functions accept the same optional `bufnr`: `nil` applies globally, `0`
+For `enable_highlighting`/`disable_highlighting`, `nil` applies globally, `0`
 means the current buffer, and any other number targets that buffer.
+`refresh_highlighting(win)` and `invalidate_highlighting(bufnr, ...)` require a
+window/buffer number (`0` for current).
 
 No user commands are registered. A native `gx` mapping is created by default;
 see [Native keymap](#native-keymap) to replace or disable it.

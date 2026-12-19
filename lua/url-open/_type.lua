@@ -29,24 +29,49 @@
 --- A Lua pattern or a list of Lua patterns.
 ---@alias url-open.Parser.Pattern string|string[]
 
+-- Shared parser/provider source types
+
+---@alias url-open.Source.Priority number|fun(source: url-open.Source, bufnr: integer, link: url-open.ResolvedLink): number|nil
+---@alias url-open.Source.Enabled boolean|string|string[]|fun(bufnr: integer, bufname: string): boolean|nil
+
+--- Fields shared by parser and provider implementations.
+---@class url-open.Source
+---@field name? string name; defaults to its key in config
+---@field path? string module whose implementation callbacks are loaded lazily
+---@field priority? url-open.Source.Priority Lower wins when links overlap.
+---@field verify_on_conflict? fun(source: url-open.Source, bufnr: integer, link: url-open.ResolvedLink): boolean|nil Return true to accept a link when it conflicts.
+
+--- Fields shared by parser and provider config entries.
+---@class url-open.SourceSpec : url-open.Source
+---@field enabled? url-open.Source.Enabled
+
+-- Parsers
+
 --- Parser implementation callbacks.
 ---@class url-open.Parser
 ---@field parse? fun(parser: url-open.ParserSpec, line: string, bufnr: integer, row: integer): url-open.Link[]|nil
----@field pattern? url-open.Parser.Pattern|fun(parser: url-open.ParserSpec, line: string, bufnr: integer, row: integer): url-open.Parser.Pattern|nil
+---@field pattern? url-open.Parser.Pattern|fun(parser: url-open.ParserSpec, line: string, bufnr: integer, row: integer): url-open.Parser.Pattern|nil, boolean?
 ---@field resolve? fun(parser: url-open.ParserSpec, match: url-open.PatternMatch, line: string, bufnr: integer, row: integer): url-open.Link|nil
----@field verify_on_conflict? fun(parser: url-open.ParserSpec, link: url-open.Link, bufnr: integer): boolean|nil
 
---- A parser config entry, identified by its key in `parsers`.
----@alias url-open.ParserSpec.Priority number|fun(bufnr: integer): number|nil
----@alias url-open.ParserSpec.Enabled boolean|string|string[]|fun(bufnr: integer, bufname: string): boolean|nil
----
+--- Parser config entry (keyed in `config.parsers`).
 ---@generic C : table
----@class url-open.ParserSpec<C> : url-open.Parser
----@field name?      string parser name; defaults to its key in `parsers`
----@field enabled?   url-open.ParserSpec.Enabled run only when true, when the buffer name matches a Lua pattern, or when the function returns true; absent means off
----@field priority?  url-open.ParserSpec.Priority default priority for this parser's links; lower values win before span length is considered; non-numbers fall back to 999
----@field config?    C parser-owned options
----@field path?      string module whose implementation callbacks are loaded lazily
+---@class url-open.ParserSpec<C> : url-open.SourceSpec, url-open.Parser
+---@field config? C parser-owned options
+
+-- Providers
+
+--- Provider implementation callbacks.
+--- Providers are cache/event-driven: `provide()` should read cached data only.
+--- When cache is stale, update it asynchronously and call `require("url-open").invalidate_highlighting(bufnr, first_row, last_row)`.
+---@class url-open.Provider : url-open.Source
+---@field attach?  fun(provider: url-open.ProviderSpec) Called when the provider resolves as enabled. Not called again while attached.
+---@field detach?  fun(provider: url-open.ProviderSpec) Called when an attached provider resolves as disabled.
+---@field provide? fun(provider: url-open.ProviderSpec, bufnr: integer, first_row: integer, last_row: integer): url-open.Link[]|nil Return cached links for the range.
+
+--- Provider config entry (keyed in `config.providers`).
+---@generic C : table
+---@class url-open.ProviderSpec<C> : url-open.SourceSpec, url-open.Provider
+---@field config? C provider-owned options
 
 ---@class url-open.Config.Excluded
 ---@field filetypes? string[] filetypes where highlighting and opening are off
@@ -74,6 +99,7 @@
 ---@field highlight url-open.Config.HighlightGroups highlight settings
 ---@field excluded  url-open.Config.Excluded buffers to skip
 ---@field parsers   table<string, url-open.ParserSpec|false> parsers by name; `false` disables one
+---@field providers table<string, url-open.ProviderSpec|false> providers by name; `false` disables one
 
 ---@class url-open.Options
 ---@field exact_cursor_match? boolean see `url-open.Config`
@@ -83,3 +109,4 @@
 ---@field highlight? { link?: boolean, active?: boolean } highlight overrides
 ---@field excluded?  url-open.Config.Excluded buffers to skip
 ---@field parsers?   table<string, url-open.ParserSpec|false> parser overrides; `false` disables one
+---@field providers?  table<string, url-open.ProviderSpec|false> provider overrides; `false` disables one

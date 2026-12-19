@@ -76,3 +76,42 @@ also exercises the special GitHub parser gate for `.zshrc` files.
 | [`gradle-catalog/libs.versions.toml`](gradle-catalog/libs.versions.toml) | `guava = "33.2.1-jre"` and `kotlin = "2.0.0"` under `[versions]`                                                                                                                                                                    |
 | [`nix/flake.nix`](nix/flake.nix)                                         | Ordinary local Nix identifiers such as `self` and `nixpkgs.legacyPackages...`                                                                                                                                                       |
 | [`nix/flake.lock`](nix/flake.lock)                                       | `"nodes"`, `"locked"`, and other non-GitHub metadata                                                                                                                                                                                |
+
+## LSP documentLink provider
+
+[`lsp-documentlink.html`](lsp-documentlink.html) is a manual fixture for the
+`lsp` provider (`textDocument/documentLink`).
+
+Enable the provider:
+
+```lua
+require("url-open").setup({
+  providers = {
+    lsp = { enabled = true },
+  },
+})
+```
+
+How to test:
+
+1. Open `docs/test/lsp-documentlink.html` with an LSP attached that supports
+   `textDocument/documentLink` (for example `html` / `vscode-html-language-server`).
+2. Confirm the links are highlighted and `gx` opens the expected URL.
+
+Quick checks:
+
+```vim
+" Clients supporting documentLink
+:lua print(vim.inspect(vim.tbl_map(function(c) return c.name end, vim.lsp.get_clients({ bufnr = 0, method = 'textDocument/documentLink' }))))
+
+" Raw documentLink response
+:lua vim.lsp.buf_request(0, 'textDocument/documentLink', { textDocument = vim.lsp.util.make_text_document_params(0) }, function(err, res) print(err and vim.inspect(err) or vim.inspect(res)) end)
+```
+
+Notes:
+
+- The provider uses only document links that include a `target`.
+- Common candidates: `html`, `cssls`, `jsonls` (sometimes), `svelte`,
+  `volar`/Vue, `astro`, `lemminx`.
+- Many language servers (e.g. `lua_ls`, `gopls`, `rust_analyzer`) often do not
+  provide useful document links.

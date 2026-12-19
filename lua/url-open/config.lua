@@ -1,8 +1,8 @@
 --- Central configuration.
 ---
 --- Source metadata (lazy `path`, `enabled`, `priority`, and `config`) lives
---- here, exactly like the parser configuration in witch-colors. Source
---- modules are not required until one of their implementation fields is read.
+--- here. Source modules are not required until one of their implementation
+--- fields is read.
 
 local type, pairs = type, pairs
 local islist = vim.islist
@@ -28,7 +28,6 @@ local config = {
         enabled = true,
         split = "right",
         default_yes = false,
-        ---@type "ask"|"trust_safe"|"safe_only"
         mode = "ask",
     },
 
@@ -38,23 +37,24 @@ local config = {
     },
 
     excluded = {
-        filetypes = { "NvimTree", "neo-tree", "oil", "TelescopePrompt", "notify" },
-        buftypes = { "terminal", "prompt" },
+        filetypes = { "NvimTree", "neo-tree", "oil", "notify" },
+        buftypes = { "prompt" },
         buffer = nil,
     },
 
     parsers = {
+        --- Priority starts from 100000
         urls = {
             path = "url-open.parsers.urls",
             enabled = true,
-            priority = 1,
+            priority = 100000
         },
 
         -- Any file: local filesystem paths.
         path = {
             path = "url-open.parsers.path",
             enabled = true,
-            priority = 2,
+            priority = 100001,
         },
 
         github = {
@@ -78,88 +78,82 @@ local config = {
 
                 return false
             end,
-            priority = 3,
+            priority = 100002,
         },
 
         npm = {
             path = "url-open.parsers.npm",
             enabled = "package%.json$",
-            priority = 4,
         },
 
         brew = {
             path = "url-open.parsers.brew",
             enabled = "Brewfile$",
-            priority = 5,
         },
 
         cargo = {
             path = "url-open.parsers.cargo",
             enabled = "Cargo%.toml$",
-            priority = 6,
         },
 
         rubygems = {
             path = "url-open.parsers.rubygems",
             enabled = { "Gemfile$", "gems%.rb$" },
-            priority = 7,
         },
 
         docker = {
             path = "url-open.parsers.docker",
             enabled = { "Dockerfile$", "Containerfile$" },
-            priority = 8,
         },
 
         pypi = {
             path = "url-open.parsers.pypi",
             enabled = { "requirements.*%.txt$", "pyproject%.toml$", "Pipfile$" },
-            priority = 9,
         },
 
         go = {
             path = "url-open.parsers.go",
             enabled = "go%.mod$",
-            priority = 10,
         },
 
         composer = {
             path = "url-open.parsers.composer",
             enabled = "composer%.json$",
-            priority = 11,
         },
 
         nuget = {
             path = "url-open.parsers.nuget",
             enabled = { "%.csproj$", "%.fsproj$", "%.vbproj$", "packages%.config$" },
-            priority = 12,
         },
 
         -- Java and Kotlin Maven dependencies.
         maven = {
             path = "url-open.parsers.jvm.maven",
             enabled = "pom%.xml$",
-            priority = 13,
         },
 
         -- Java and Kotlin Gradle dependencies (Groovy and Kotlin DSL).
         gradle = {
             path = "url-open.parsers.jvm.gradle",
             enabled = { "%.gradle$", "%.gradle%.kts$" },
-            priority = 14,
         },
 
         -- Gradle version catalogs (libs.versions.toml).
         gradle_catalog = {
             path = "url-open.parsers.jvm.gradle-catalog",
             enabled = "libs?%.versions?%.toml$",
-            priority = 15,
         },
 
         nix = {
             path = "url-open.parsers.nix",
             enabled = { "%.nix$", "flake%.lock$" },
-            priority = 16,
+        },
+    },
+
+    providers = {
+        lsp = {
+            path = "url-open.providers.lsp",
+            enabled = false,
         },
     },
 }
@@ -208,43 +202,23 @@ M.is_excluded = function(bufnr)
 
     local opts = { buf = bufnr }
     local buftype = api.nvim_get_option_value("buftype", opts)
+    if excluded.buftypes and list_contains(excluded.buftypes, buftype) then
+        return true
+    end
+
     local filetype = api.nvim_get_option_value("filetype", opts)
-
-    if buftype == "nofile" and filetype == "url-open" then return true end
-
-    if excluded.buftypes
-        and list_contains(excluded.buftypes, buftype)
-    then
+    if excluded.filetypes and list_contains(excluded.filetypes, filetype) then
         return true
     end
-
-    if excluded.filetypes
-        and list_contains(excluded.filetypes, filetype)
-    then
-        return true
-    end
-
     if excluded.buffer and excluded.buffer(bufnr) then return true end
-
+    if buftype == "nofile" and filetype == "url-open" then return true end
     return false
 end
 
---- Read-only view of the active configuration.
+--- Active configuration.
 ---
 --- @type url-open.Config
-M.current = setmetatable({}, {
-    __index = config,
-
-    __newindex = function()
-        error("url-open config is read-only; call override(opts)")
-    end,
-
-    __pairs = function()
-        return pairs(config)
-    end,
-
-    __metatable = false,
-})
+M.current = config
 
 --- Apply overrides recursively.
 ---

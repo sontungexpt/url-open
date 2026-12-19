@@ -987,7 +987,7 @@ end
 ---@type url-open.Parser
 return {
     --- Validate existence only when this candidate conflicts with another.
-    verify_on_conflict = function(_, link, _bufnr) return fs_access(link.target, 0) == true end,
+    verify_on_conflict = function(_, _bufnr, link) return fs_access(link.target, 0) == true end,
 
     parse = function(_, line, bufnr, _row)
         local has_sep = str_find(line, SEP_PATTERN, 1, SEP_PLAIN)

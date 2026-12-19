@@ -2,9 +2,6 @@ local pairs, tonumber, setmetatable = pairs, tonumber, setmetatable
 local math_huge, math_max, math_min = math.huge, math.max, math.min
 local tbl_sort, tbl_insert, tbl_move = table.sort, table.insert, table.move
 
-local bit = bit or require("bit")
-local rshift = bit.rshift
-
 local api, fn, defer_fn = vim.api, vim.fn, vim.defer_fn
 
 local nvim_buf_set_extmark = api.nvim_buf_set_extmark
@@ -36,8 +33,8 @@ local config = Config.current
 local is_excluded = Config.is_excluded
 
 local AUGROUP = "url-open.decorator"
-local LINK_NS = api.nvim_create_namespace("url-open.link")
-local ACTIVE_NS = api.nvim_create_namespace("url-open.link-active")
+local LINK_NS = api.nvim_create_namespace("url-open_link")
+local ACTIVE_NS = api.nvim_create_namespace("url-open_link-active")
 local DEBOUNCE_MS = 100
 
 ---@class url-open.decorator
@@ -64,9 +61,7 @@ end
 --- @param id? integer
 --- @return integer id
 local function draw(bufnr, ns, link, hl_group, id)
-    local row = link.row
-    --- @cast row integer -- always set by the scanner
-    return nvim_buf_set_extmark(bufnr, ns, row, link.col_start, {
+    return nvim_buf_set_extmark(bufnr, ns, link.row, link.col_start, {
         id = id,
         end_col = link.col_end,
         hl_group = hl_group,
@@ -88,7 +83,9 @@ end
 
 --- @param bufnr integer
 local function clear_active_mark(bufnr)
-    if api.nvim_buf_is_valid(bufnr) then nvim_buf_clear_namespace(bufnr, ACTIVE_NS, 0, -1) end
+    if api.nvim_buf_is_valid(bufnr) then
+        nvim_buf_clear_namespace(bufnr, ACTIVE_NS, 0, -1)
+    end
 end
 
 --- @param bufnr integer
@@ -117,13 +114,13 @@ end
 --- @param bufnr integer
 --- @param first_row integer
 --- @param last_row integer
---- @param links url-open.Link[]
---- @param count integer valid entries in `links`
-local function sync_link_marks(bufnr, first_row, last_row, links, count)
+--- @param links url-open.ResolvedLink[]
+--- @param link_count integer valid entries in `links`
+local function sync_link_marks(bufnr, first_row, last_row, links, link_count)
     -- `last_row - 1 == -1` would mean "end of buffer" and wipe unrelated marks.
     if first_row >= last_row then return end
 
-    if count == 0 then
+    if link_count == 0 then
         nvim_buf_clear_namespace(bufnr, LINK_NS, first_row, last_row)
         return
     end
@@ -131,14 +128,20 @@ local function sync_link_marks(bufnr, first_row, last_row, links, count)
     local marks = nvim_buf_get_extmarks(bufnr, LINK_NS, { first_row, 0 }, { last_row - 1, -1 }, { details = true })
     --- @cast marks vim.api.keyset.get_extmark_item[]
     local mark_count = #marks
+    if mark_count == 0 then
+        for i = 1, link_count do
+            local link = links[i]
+            draw(bufnr, LINK_NS, link, link.hl_group or Highlights.LINK)
+        end
+        return
+    end
+
     local m, l = 1, 1
 
-    while m <= mark_count and l <= count do
+    while m <= mark_count and l <= link_count do
         local mark, link = marks[m], links[l]
         --- @cast mark vim.api.keyset.get_extmark_item -- m <= mark_count
-        --- @cast link url-open.Link -- l <= count
         local link_row = link.row
-        --- @cast link_row integer
 
         local mark_row, mark_col, link_col = mark[2], mark[3], link.col_start
 
@@ -169,9 +172,8 @@ local function sync_link_marks(bufnr, first_row, last_row, links, count)
         nvim_buf_del_extmark(bufnr, LINK_NS, mark[1])
     end
 
-    for i = l, count do
+    for i = l, link_count do
         local link = links[i]
-        --- @cast link url-open.Link
         draw(bufnr, LINK_NS, link, link.hl_group or Highlights.LINK)
     end
 end
@@ -194,7 +196,7 @@ end
 --- @field win integer|nil window that owns the highlight
 --- @field bufnr integer|nil
 --- @field row integer|nil 0-based
---- @field link url-open.Link|nil link currently highlighted
+--- @field link url-open.ResolvedLink|nil link currently highlighted
 --- @field mark integer|nil extmark id of that highlight
 --- @field dirty? boolean an edit touched the row; the highlight needs redoing
 
@@ -244,6 +246,7 @@ local function clear_active()
     cursor.link, cursor.mark = nil, nil
 end
 
+--- Clear tracked cursor state.
 local function forget_cursor()
     require("table.clear")(cursor)
 end
@@ -376,15 +379,10 @@ end
 --- @param bufnr integer
 --- @param first_row integer
 --- @param last_row integer
---- @param parsers url-open.ParserSpec[]
---- @param parser_count integer
-local function draw_range(bufnr, first_row, last_row, parsers, parser_count)
-    if config.highlight.link == false or parser_count == 0 then
-        clear_link_marks(bufnr, first_row, last_row)
-        return
-    end
-
-    local links, count = Scanner.collect(bufnr, first_row, last_row, parsers, parser_count)
+--- @param parsers? url-open.ParserSpec[]
+--- @param providers? url-open.ProviderSpec[]
+local function draw_range(bufnr, first_row, last_row, parsers, providers)
+    local links, count = Scanner.collect_links(bufnr, first_row, last_row, parsers, providers)
     sync_link_marks(bufnr, first_row, last_row, links, count)
 end
 
@@ -454,27 +452,32 @@ local function flush_dirty(bufnr, dirty_ranges)
         return
     end
 
-    local visible_ranges, visible_count = collect_visible_ranges(bufnr)
-    if visible_count == 0 then return end
+    if config.highlight.link == false then
+        clear_link_marks(bufnr)
+    else
+        local visible_ranges, visible_count = collect_visible_ranges(bufnr)
+        if visible_count == 0 then return end
 
-    local parsers, parser_count = Scanner.enabled_parsers(bufnr)
-    local dirty_count = #dirty_ranges
-    local visible_i, dirty_i = 1, 1
+        local parsers = Scanner.enabled_parsers(bufnr)
+        local providers = Scanner.enabled_providers(bufnr)
 
-    while visible_i <= visible_count and dirty_i <= dirty_count do
-        local visible = visible_ranges[visible_i]
-        local dirty = dirty_ranges[dirty_i]
-        local first_row = math_max(visible[1], dirty[1])
-        local last_row = math_min(visible[2], dirty[2])
+        local dirty_count = #dirty_ranges
+        local visible_i, dirty_i = 1, 1
+        while visible_i <= visible_count and dirty_i <= dirty_count do
+            local visible = visible_ranges[visible_i]
+            local dirty = dirty_ranges[dirty_i]
+            local first_row = math_max(visible[1], dirty[1])
+            local last_row = math_min(visible[2], dirty[2])
 
-        if first_row < last_row then
-            draw_range(bufnr, first_row, last_row, parsers, parser_count)
-        end
+            if first_row < last_row then
+                draw_range(bufnr, first_row, last_row, parsers, providers)
+            end
 
-        if visible[2] < dirty[2] then
-            visible_i = visible_i + 1
-        else
-            dirty_i = dirty_i + 1
+            if visible[2] < dirty[2] then
+                visible_i = visible_i + 1
+            else
+                dirty_i = dirty_i + 1
+            end
         end
     end
 
@@ -501,6 +504,7 @@ local function mark_dirty(bufnr, first_row, last_row, immediate)
     --- @cast ranges url-open.decorator.DirtyRange[]
     local count = #ranges
 
+    local rshift = (bit or require("bit")).rshift
     local lo, hi = 1, count + 1
     while lo < hi do
         local mid = rshift(lo + hi, 1)
@@ -647,12 +651,12 @@ end
 
 --- Queue the whole visible range of a window.
 ---@param win integer
-local function schedule_window(win)
+local function schedule_window(win, immediate)
     local bufnr, first_row, last_row = prepare_window(win)
     if not bufnr then return end
     --- @cast first_row integer
     --- @cast last_row integer
-    mark_dirty(bufnr, first_row, last_row)
+    mark_dirty(bufnr, first_row, last_row, immediate)
 end
 
 --- Queue the rows newly exposed in a window reported by WinScrolled.
@@ -770,14 +774,11 @@ end
 
 --- Re-scan visible rows in a window.
 ---@param win integer 0 or nil for current window
-function M.refresh(win)
+function M.refresh(win, immediate)
     vim.validate("win", win, "number")
-    if not enabled then
-        require("witch-colors.notifier").warn("Witch-colors is not enabled.")
-        return
-    end
+    if not enabled then return end
     win = win == 0 and api.nvim_get_current_win() or win
-    schedule_window(win)
+    schedule_window(win, immediate)
     update_active(true)
 end
 
@@ -789,9 +790,19 @@ end
 function M.invalidate(bufnr, first_row, last_row)
     vim.validate("bufnr", bufnr, "number")
     if not enabled then return end
+
     bufnr = resolve_bufnr(bufnr)
-    mark_dirty(bufnr, first_row or 0, last_row or math_huge)
-    if cursor.bufnr == bufnr then cursor.dirty = true end
+    first_row = first_row or 0
+    last_row = last_row or math_huge
+    mark_dirty(bufnr, first_row, last_row)
+
+    if cursor.bufnr == bufnr then
+        local row = cursor.row
+        if row and row >= first_row and row < last_row then
+            cursor.dirty = true
+            Scanner.invalidate(bufnr)
+        end
+    end
 end
 
 --- Disable highlighting. No argument: everywhere. With `bufnr` (0 = current):
@@ -806,6 +817,10 @@ function M.disable(bufnr)
         return
     end
 
+    if not enabled then
+        require("url-open.notifier").info("url-open already disabled")
+        return
+    end
     enabled = false
 
     -- Reset in place: replacing `buffers` would lose `token` and attach twice.
@@ -815,7 +830,9 @@ function M.disable(bufnr)
         state.dirty = nil -- stale timers fail the identity check in `flush`
         if state.token then clear_marks(buf) end
     end
+
     forget_cursor()
+    Scanner.detach_providers()
 
     pcall(api.nvim_del_augroup_by_name, AUGROUP)
 end

@@ -1,47 +1,65 @@
-local type, pairs = type, pairs
+local type, pairs, select = type, pairs, select
 local getmetatable, setmetatable = getmetatable, setmetatable
 local str_find, str_sub, str_byte = string.find, string.sub, string.byte
-local tbl_pack, tbl_sort = table.pack or vim.F.pack_len, table.sort
+local tbl_pack, tbl_sort, tbl_move = table.pack or vim.F.pack_len, table.sort, table.move
+
 local api = vim.api
+local math_huge = math.huge
 
 local config = require("url-open.config").current
 
+---@class (private) url-open.scanner.ResolvedLink.LINK_SOURCE_KEY
+local LINK_SOURCE_KEY = {}
+
+---@class (private) url-open.scanner.ResolvedLink : url-open.ResolvedLink
+---@field [url-open.scanner.ResolvedLink.LINK_SOURCE_KEY] any Internal source stored under LINK_SOURCE_KEY.
 
 local M = {}
 
 -- ============================================================================
--- Parsers
+-- Lazy module specs
 -- ============================================================================
 
---- `__index` of a lazy parser: load its module on first use, then read from it.
---- @param parser url-open.ParserSpec
+--- `__index` of a lazy spec: load its module on first use, then read from it.
+--- @param spec url-open.SourceSpec
 --- @param key any
-local function lazy_index(parser, key)
-    local path = parser.path
+local function lazy_index(spec, key)
+    local path = spec.path
     if not path then return nil end
 
-    -- No pcall: a broken parser path should raise, not fail silently.
+    -- No pcall: a broken path should raise, not fail silently.
     local module = require(path)
 
-    local mt = getmetatable(parser)
+    local mt = getmetatable(spec)
     mt.__index = module
     mt.__metatable = path -- lock the metatable once loaded
 
     return module[key]
 end
 
---- @param parser url-open.ParserSpec
---- @return url-open.ParserSpec
-local function lazy_parser(parser)
-    if parser.path and not getmetatable(parser) then
-        return setmetatable(parser, { __index = lazy_index })
+--- @generic T : url-open.SourceSpec
+--- @param spec T
+--- @return T
+local function lazy(spec)
+    if spec.path and not getmetatable(spec) then
+        return setmetatable(spec, { __index = lazy_index })
     end
-    return parser
+    return spec
 end
 
---- `true` enables; a function is called; a string or string[] is a Lua pattern
---- matched against the buffer name.
---- @param setting url-open.ParserSpec.Enabled
+
+-- ============================================================================
+-- Enabled check
+-- ============================================================================
+
+--- Shared enable check for parsers/providers.
+---
+--- - `true`: enabled
+--- - function: `setting(bufnr, bufname)` must return true
+--- - string: matched against the buffer name as a Lua pattern
+--- - string[]: any pattern matched against the buffer name
+---
+--- @param setting any
 --- @param bufnr integer
 --- @param bufname string
 --- @return boolean
@@ -62,30 +80,112 @@ local function is_enabled(setting, bufnr, bufname)
     return false
 end
 
---- @param setting? url-open.ParserSpec.Priority
---- @param bufnr integer
---- @return number
-local function default_priority(setting, bufnr)
-    if type(setting) == "function" then setting = setting(bufnr) end
-    return type(setting) == "number" and setting or 999
-end
+-- ============================================================================
+-- Parsers
+-- ============================================================================
 
 --- Parsers enabled for a buffer. Order only breaks ties between equal links.
 --- @param bufnr integer
---- @return url-open.ParserSpec[] parsers
+--- @return url-open.ParserSpec[]
 --- @return integer count
 function M.enabled_parsers(bufnr)
     local parsers, count = {}, 0
     local bufname = api.nvim_buf_get_name(bufnr)
 
-    for _, parser in pairs(config.parsers) do
-        if parser and is_enabled(parser.enabled, bufnr, bufname) then
+    for name, parser in pairs(config.parsers) do
+        if type(parser) == "table" and is_enabled(parser.enabled, bufnr, bufname) then
+            ---@cast parser url-open.ParserSpec
+            parser.name = parser.name or name
+            parser = lazy(parser)
             count = count + 1
-            parsers[count] = lazy_parser(parser)
+            parsers[count] = parser
         end
     end
 
     return parsers, count
+end
+
+-- ============================================================================
+-- Providers
+-- ============================================================================
+
+--- @type table<url-open.ProviderSpec, boolean>
+local attached_providers = {}
+
+--- @param provider url-open.ProviderSpec
+local function attach_provider(provider)
+    if attached_providers[provider] then return end
+
+    local attach = provider.attach
+    if type(attach) == "function" then
+        attach(provider)
+    end
+
+    attached_providers[provider] = true
+end
+
+--- @param provider url-open.ProviderSpec
+local function detach_provider(provider)
+    if not attached_providers[provider] then return end
+
+    local detach = provider.detach
+    if type(detach) == "function" then
+        detach(provider)
+    end
+
+    attached_providers[provider] = nil
+end
+
+
+--- Detach all attached providers.
+function M.detach_providers()
+    for provider in pairs(attached_providers) do
+        detach_provider(provider)
+    end
+end
+
+--- Resolve enabled providers for a buffer and sync attach/detach lifecycle.
+--- @param bufnr integer
+--- @return url-open.ProviderSpec[]
+--- @return integer count
+function M.enabled_providers(bufnr)
+    local result, count = {}, 0
+    local providers = config.providers
+
+    if type(providers) ~= "table" then
+        for provider in pairs(attached_providers) do
+            detach_provider(provider)
+        end
+        return result, 0
+    end
+
+    local bufname = api.nvim_buf_get_name(bufnr)
+    local seen = {}
+
+    for name, provider in pairs(providers) do
+        if type(provider) == "table" then
+            seen[provider] = true
+            ---@cast provider url-open.ProviderSpec
+            provider.name = provider.name or name
+            provider = lazy(provider)
+
+            if is_enabled(provider.enabled, bufnr, bufname) then
+                attach_provider(provider)
+                count = count + 1
+                result[count] = provider
+            else
+                detach_provider(provider)
+            end
+        end
+    end
+
+    for provider in pairs(attached_providers) do
+        if not seen[provider] then
+            detach_provider(provider)
+        end
+    end
+
+    return result, count
 end
 
 -- ============================================================================
@@ -153,262 +253,336 @@ end
 -- Overlap resolution
 -- ============================================================================
 
---- A link waiting to be accepted. Position is copied to avoid re-indexing.
---- @class (private) url-open.scanner.Candidate
---- @field link url-open.Link
---- @field parser url-open.ParserSpec
---- @field priority number lower wins
---- @field row integer
---- @field col_start integer
---- @field col_end integer
---- @field order integer discovery order, earlier wins ties
---- @field resolved? boolean already decided while settling a cluster
---- @field accepted? boolean kept while settling a cluster
+--- Normalize a link in place for overlap resolution.
+--- @param link url-open.Link
+--- @param source url-open.Source
+--- @param row integer
+--- @return url-open.scanner.ResolvedLink
+local function normalize_link(link, source, row)
+    link.row = link.row or row
+    link[LINK_SOURCE_KEY] = source
 
---- Row, then column. `order` makes the unstable `table.sort` deterministic.
---- @param a url-open.scanner.Candidate
---- @param b url-open.scanner.Candidate
+    ---@cast link url-open.scanner.ResolvedLink
+    return link
+end
+
+--- Resolve link priority lazily (only when conflict resolution needs it).
+--- @param bufnr integer
+--- @param link url-open.scanner.ResolvedLink
+--- @return number
+local function link_priority(bufnr, link)
+    local p = link.priority
+    if p ~= nil then return p end
+
+    local source = link[LINK_SOURCE_KEY]
+    local sp = source and source.priority
+    if type(sp) == "function" then
+        p = sp(source, bufnr, link)
+    else
+        p = sp
+    end
+
+    if p == nil then p = math_huge end
+    link.priority = p
+    return p
+end
+
+--- Sort by position; longer span first when starts match.
+--- @param a url-open.ResolvedLink
+--- @param b url-open.ResolvedLink
 --- @return boolean
 local function by_position(a, b)
     if a.row ~= b.row then return a.row < b.row end
     if a.col_start ~= b.col_start then return a.col_start < b.col_start end
-    return a.order < b.order
+    return (a.col_end - a.col_start) > (b.col_end - b.col_start)
 end
 
---- Lower priority, then longer span, then earlier discovery.
---- @param a url-open.scanner.Candidate
---- @param b url-open.scanner.Candidate
+--- Stronger conflicting link first.
+--- @param bufnr integer
+--- @param a url-open.ResolvedLink
+--- @param b url-open.ResolvedLink
 --- @return boolean
-local function wins_over(a, b)
-    if a.priority ~= b.priority then return a.priority < b.priority end
+local function wins_over(bufnr, a, b)
+    local pa, pb = link_priority(bufnr, a), link_priority(bufnr, b)
+    if pa ~= pb then return pa < pb end
 
-    local a_length, b_length = a.col_end - a.col_start, b.col_end - b.col_start
-    if a_length ~= b_length then return a_length > b_length end
+    local la, lb = a.col_end - a.col_start, b.col_end - b.col_start
+    if la ~= lb then return la > lb end
 
-    return a.order < b.order
-end
-
---- Settle one cluster of chained overlapping candidates.
----
---- Candidates are visited by precedence (`wins_over`) but never reordered, so
---- accepted links come out positionally sorted. One that overlaps an accepted
---- link is dropped without calling its callback; otherwise its parser's
---- `verify_on_conflict` decides (absent or `true` accepts, anything else drops).
----
---- Clusters are small, so direct scans beat building an index.
----
---- @param candidates url-open.scanner.Candidate[] position-sorted
---- @param first integer first index of the cluster
---- @param last integer last index of the cluster
---- @param links url-open.Link[]
---- @param link_count integer
---- @param bufnr integer
---- @return integer link_count
-local function settle_cluster(candidates, first, last, links, link_count, bufnr)
-    for _ = first, last do
-        local best
-        for i = first, last do
-            local candidate = candidates[i]
-            if not candidate.resolved and (not best or wins_over(candidate, best)) then
-                best = candidate
-            end
-        end
-        --- @cast best url-open.scanner.Candidate
-
-        best.resolved = true
-
-        -- Ranges are half-open [col_start, col_end). Candidates are sorted by
-        -- start, so anything starting at or after `best.col_end` cannot overlap.
-        local blocked = false
-        for i = first, last do
-            local other = candidates[i]
-            if other.col_start >= best.col_end then break end
-
-            if other.accepted and other.col_end > best.col_start then
-                blocked = true
-                break
-            end
-        end
-
-        if not blocked then
-            local parser = best.parser
-            local verify = parser.verify_on_conflict
-            if not verify or verify(parser, best.link, bufnr) == true then
-                best.accepted = true
-            end
-        end
-    end
-
-    for i = first, last do
-        local candidate = candidates[i]
-        if candidate.accepted then
-            link_count = link_count + 1
-            links[link_count] = candidate.link
-        end
-    end
-
-    return link_count
-end
-
---- Resolve overlaps in position-sorted candidates.
---- A cluster is a chain of overlapping candidates on one row; `cluster_end`
---- tracks its furthest end. Lone candidates skip conflict resolution.
----
---- @param candidates url-open.scanner.Candidate[]
---- @param count integer
---- @param bufnr integer
---- @return url-open.Link[] links
---- @return integer link_count
-local function resolve_overlaps(candidates, count, bufnr)
-    local links, link_count = {}, 0
-    local index = 1
-
-    while index <= count do
-        local head = candidates[index]
-        local cluster_row, cluster_end = head.row, head.col_end
-        local stop = index
-
-        while stop < count do
-            local nxt = candidates[stop + 1]
-            if nxt.row ~= cluster_row or nxt.col_start >= cluster_end then break end
-
-            if nxt.col_end > cluster_end then cluster_end = nxt.col_end end
-            stop = stop + 1
-        end
-
-        if stop == index then
-            link_count = link_count + 1
-            links[link_count] = head.link
-        else
-            link_count = settle_cluster(candidates, index, stop, links, link_count, bufnr)
-        end
-
-        index = stop + 1
-    end
-
-    return links, link_count
+    return a.col_start < b.col_start
 end
 
 -- ============================================================================
 -- Collection
 -- ============================================================================
 
---- Run every parser over every non-empty line and queue the valid links.
+--- Collect parser links for a row range.
 ---
 --- A parser may override `link.row`. Coordinates are 0-based byte offsets with
---- an exclusive end; links with bad positions, an empty URL, or a row outside
---- the requested lines are dropped.
+--- an exclusive end; invalid links or links outside the requested lines are
+--- dropped.
 ---
---- @return url-open.scanner.Candidate[] candidates
---- @return integer count
-local function collect_candidates(bufnr, first_row, lines, parsers, parser_count)
-    local candidates, count = {}, 0
+--- @param bufnr integer
+--- @param first_row integer
+--- @param lines string[]
+--- @param parsers url-open.ParserSpec[]
+--- @param links? url-open.ResolvedLink[]
+--- @param count? integer
+--- @return url-open.ResolvedLink[]
+--- @return integer
+function M.collect_parser_links(bufnr, first_row, lines, parsers, links, count)
+    links = links or {}
+    count = count or #links
+    if not parsers then return links, count end
 
-    --- @param link url-open.Link
-    --- @param row integer
-    --- @param parser url-open.ParserSpec
-    --- @param fallback_priority number
-    local function queue(link, row, parser, fallback_priority)
-        local target_row = link.row or row
-        link.row = target_row
-
-        local line = lines[target_row - first_row + 1]
-        if not line then return end
-
-        local col_start, col_end = link.col_start, link.col_end
-        if #link.target == 0 or col_start < 0 or col_end <= col_start or col_end > #line then return end
-
-        local priority = link.priority
-        if type(priority) ~= "number" then priority = fallback_priority end
-
-        count = count + 1
-        candidates[count] = {
-            link = link,
-            parser = parser,
-            priority = priority,
-            row = target_row,
-            col_start = col_start,
-            col_end = col_end,
-            order = count,
-        }
-    end
-
-    for p = 1, parser_count do
+    for p = 1, #parsers do
         local parser = parsers[p]
-        local priority = default_priority(parser.priority, bufnr)
 
         local parse = parser.parse
-        local patterns = parser.pattern
         local resolve = parser.resolve
-        local dynamic_patterns = type(patterns) == "function"
+        local pattern = parser.pattern
+        local pattern_callable = type(pattern) == "function"
 
         for i = 1, #lines do
             local line = lines[i]
-
             if line ~= "" then
                 local row = first_row + i - 1
 
                 if parse then
                     local parsed = parse(parser, line, bufnr, row)
                     if parsed then
-                        for k = 1, #parsed do queue(parsed[k], row, parser, priority) end
+                        for k = 1, #parsed do
+                            local link = parsed[k]
+                            if link then
+                                local target_row = link.row or row
+                                local target_line = lines[target_row - first_row + 1]
+                                if target_line and link.target ~= "" and link.col_end > link.col_start and link.col_end <= #target_line then
+                                    count = count + 1
+                                    links[count] = normalize_link(link, parser, target_row)
+                                end
+                            end
+                        end
                     end
                 end
 
-                local line_patterns = patterns
-                if dynamic_patterns then
-                    --- @cast line_patterns function
-                    line_patterns = line_patterns(parser, line, bufnr, row)
+                local line_pattern, is_final = pattern, false
+                if pattern_callable then
+                    --- @cast pattern function
+                    line_pattern, is_final = pattern(parser, line, bufnr, row)
+                    if is_final then
+                        pattern = line_pattern
+                        pattern_callable = false
+                    end
                 end
 
-                if line_patterns then
-                    local matches, match_count = find_matches(line, line_patterns)
+                if line_pattern then
+                    --- @cast line_pattern url-open.Parser.Pattern
+                    local matches, match_count = find_matches(line, line_pattern)
                     --- @cast matches url-open.PatternMatch[]
-
                     for k = 1, match_count do
                         local match = matches[k]
-                        local link --- @type url-open.Link|nil
-
+                        local link
                         if resolve then
                             link = resolve(parser, match, line, bufnr, row)
                         else
                             link = { col_start = match.col_start, col_end = match.col_end, target = match.value }
                         end
 
-                        if link then queue(link, row, parser, priority) end
+                        if link then
+                            local target_row = link.row or row
+                            local target_line = lines[target_row - first_row + 1]
+                            if target_line and link.target ~= "" and link.col_end > link.col_start and link.col_end <= #target_line then
+                                count = count + 1
+                                links[count] = normalize_link(link, parser, target_row)
+                            end
+                        end
                     end
                 end
             end
         end
     end
 
-    return candidates, count
+    return links, count
 end
+
+--- Collect provider links for a row range.
+--- Providers are cache/event-driven: `provide()` must read cached data only.
+---
+--- @param bufnr integer
+--- @param first_row integer
+--- @param last_row integer
+--- @param providers? url-open.ProviderSpec[]
+--- @param links? url-open.ResolvedLink[]
+--- @param count? integer
+--- @return url-open.ResolvedLink[]
+--- @return integer
+function M.collect_provider_links(bufnr, first_row, last_row, providers, links, count)
+    links = links or {}
+    count = count or #links
+    if not providers then return links, count end
+
+    for i = 1, #providers do
+        local provider = providers[i]
+        local provide = provider.provide
+        if provide then
+            local provided = provide(provider, bufnr, first_row, last_row)
+            if provided then
+                for j = 1, #provided do
+                    local link = provided[j]
+                    local target_row = link.row or first_row
+                    if target_row >= first_row and target_row < last_row
+                        and link.target ~= ""
+                        and link.col_end > link.col_start
+                    then
+                        count = count + 1
+                        links[count] = normalize_link(link, provider, target_row)
+                    end
+                end
+            end
+        end
+    end
+
+    return links, count
+end
+
+--- Resolve overlaps across link lists.
+---
+--- Non-conflicting links are accepted without priority/verify calls.
+--- Conflicting links are resolved lazily: lower priority wins, then longer
+--- span, then leftmost start. A blocked link is dropped without calling its
+--- source. An unblocked link is accepted unless `verify_on_conflict` returns a
+--- non-true value.
+---
+--- @param bufnr integer
+--- @param ... url-open.ResolvedLink[]|nil
+--- @return url-open.ResolvedLink[] links
+--- @return integer count
+function M.resolve_overlaps(bufnr, ...)
+    local items = {}
+    local total = 0
+    local clean = true
+    local prev_row, prev_end = -1, 0
+
+    for list_index = 1, select("#", ...) do
+        local list = select(list_index, ...)
+        if list then
+            for i = 1, #list do
+                local link = list[i]
+                local col_start, col_end = link.col_start, link.col_end
+                if col_end > col_start then
+                    total = total + 1
+                    items[total] = link
+
+                    if clean then
+                        local row = link.row
+                        if row < prev_row or (row == prev_row and col_start < prev_end) then
+                            clean = false
+                        else
+                            prev_row, prev_end = row, col_end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if clean or total < 2 then return items, total end
+    tbl_sort(items, by_position)
+
+    local links, count = {}, 0
+    local i = 1
+    while i <= total do
+        local head = items[i]
+        local row, cluster_end = head.row, head.col_end
+        local stop = i
+
+        while stop < total do
+            local next_link = items[stop + 1]
+            if next_link.row ~= row or next_link.col_start >= cluster_end then break end
+            if next_link.col_end > cluster_end then cluster_end = next_link.col_end end
+            stop = stop + 1
+        end
+
+        if stop == i then
+            count = count + 1
+            links[count] = head
+        else
+            local accepted, accepted_count = {}, 0
+            for _ = i, stop do
+                local best, best_i
+                for k = i, stop do
+                    local candidate = items[k]
+                    if candidate and (not best or wins_over(bufnr, candidate, best)) then
+                        best, best_i = candidate, k
+                    end
+                end
+                if not best then break end
+                items[best_i] = nil
+
+                local blocked = false
+                for k = 1, accepted_count do
+                    local kept = accepted[k]
+                    if not (best.col_start >= kept.col_end or best.col_end <= kept.col_start) then
+                        blocked = true
+                        break
+                    end
+                end
+
+                if not blocked then
+                    local source = best[LINK_SOURCE_KEY]
+                    local verify = source and source.verify_on_conflict
+                    if not verify or verify(source, bufnr, best) == true then
+                        accepted_count = accepted_count + 1
+                        accepted[accepted_count] = best
+                    end
+                end
+            end
+
+            if accepted_count > 1 then tbl_sort(accepted, by_position) end
+            if tbl_move then
+                tbl_move(accepted, 1, accepted_count, count + 1, links)
+                count = count + accepted_count
+            else
+                for k = 1, accepted_count do
+                    count = count + 1
+                    links[count] = accepted[k]
+                end
+            end
+        end
+
+        i = stop + 1
+    end
+
+    return links, count
+end
+
 
 --- Collect the links of a row range.
 ---
---- The result is non-overlapping, sorted by (row, col_start), and every link
---- has `row` set.
+--- The result is non-overlapping and every link has `row` set.
 ---
 --- @param bufnr integer
 --- @param first_row integer 0-based inclusive
 --- @param last_row integer 0-based exclusive
---- @param parsers url-open.ParserSpec[]
---- @param parser_count integer
---- @return url-open.Link[] links
+--- @param parsers? url-open.ParserSpec[]
+--- @param providers? url-open.ProviderSpec[]
+--- @return url-open.ResolvedLink[] links
 --- @return integer count
-function M.collect(bufnr, first_row, last_row, parsers, parser_count)
-    if parser_count == 0 or first_row >= last_row then return {}, 0 end
+function M.collect_links(bufnr, first_row, last_row, parsers, providers)
+    if first_row >= last_row then return {}, 0 end
 
-    local lines = api.nvim_buf_get_lines(bufnr, first_row, last_row, false)
-    if #lines == 0 then return {}, 0 end
+    local links = {}
+    if parsers and next(parsers) then
+        local lines = api.nvim_buf_get_lines(bufnr, first_row, last_row, false)
+        if #lines > 0 then
+            M.collect_parser_links(bufnr, first_row, lines, parsers, links)
+        end
+    end
 
-    local candidates, count = collect_candidates(bufnr, first_row, lines, parsers, parser_count)
-    if count == 0 then return {}, 0 end
+    M.collect_provider_links(bufnr, first_row, last_row, providers, links)
+    if not next(links) then return links, 0 end
 
-    if count > 1 then tbl_sort(candidates, by_position) end
-
-    return resolve_overlaps(candidates, count, bufnr)
+    return M.resolve_overlaps(bufnr, links)
 end
 
 -- ============================================================================
@@ -421,9 +595,9 @@ end
 --- either contains it or is the next one to the right. Unless
 --- `exact_cursor_match` is set, a column past every link picks the last one.
 ---
---- @param links url-open.Link[]
+--- @param links url-open.ResolvedLink[]
 --- @param col integer 0-based byte column
---- @return url-open.Link|nil
+--- @return url-open.ResolvedLink|nil
 function M.pick(links, col)
     local count = #links
     local exact = config.exact_cursor_match
@@ -451,7 +625,7 @@ local row_cache = { bufnr = nil, row = nil, tick = nil, links = nil }
 --- @param bufnr integer
 --- @param row integer 0-based
 --- @param force? boolean skip the cache
---- @return url-open.Link[]
+--- @return url-open.ResolvedLink[]
 function M.row_links(bufnr, row, force)
     local tick = api.nvim_buf_get_changedtick(bufnr)
 
@@ -459,8 +633,9 @@ function M.row_links(bufnr, row, force)
         return row_cache.links
     end
 
-    local parsers, parser_count = M.enabled_parsers(bufnr)
-    local links = M.collect(bufnr, row, row + 1, parsers, parser_count)
+    local parsers = M.enabled_parsers(bufnr)
+    local providers = M.enabled_providers(bufnr)
+    local links = M.collect_links(bufnr, row, row + 1, parsers, providers)
 
     row_cache.bufnr, row_cache.row, row_cache.tick, row_cache.links = bufnr, row, tick, links
     return links
@@ -470,7 +645,7 @@ end
 --- @param bufnr integer
 --- @param row integer 0-based
 --- @param col integer 0-based byte column
---- @return url-open.Link|nil
+--- @return url-open.ResolvedLink|nil
 function M.link_at(bufnr, row, col)
     return M.pick(M.row_links(bufnr, row), col)
 end
