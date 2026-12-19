@@ -10,7 +10,7 @@ local AUGROUP = "url-open.providers.lsp"
 local augroup = nil
 
 ---@class url-open.providers.lsp.Cache
----@field links url-open.ResolvedLink[]
+---@field links url-open.RowResolvedLink[]
 ---@field tick integer
 ---@field pending boolean
 ---@field queued boolean
@@ -35,7 +35,7 @@ end
 ---@param bufnr integer
 ---@param result lsp.DocumentLink[]|nil
 ---@param encoding string
----@return url-open.ResolvedLink[]
+---@return url-open.RowResolvedLink[]
 local function make_links(bufnr, result, encoding)
     if type(result) ~= "table" then return {} end
 

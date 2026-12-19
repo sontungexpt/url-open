@@ -56,7 +56,7 @@ end
 --- Draw one extmark, or move an existing one when `id` is given.
 --- @param bufnr integer
 --- @param ns integer
---- @param link url-open.ResolvedLink
+--- @param link url-open.RowResolvedLink
 --- @param hl_group string
 --- @param id? integer
 --- @return integer id
@@ -74,7 +74,7 @@ end
 --- Highlight the link under the cursor. Pass the previous id to move the mark
 --- in place. Always uses the active group, even if a parser set `link.hl_group`.
 --- @param bufnr integer
---- @param link url-open.ResolvedLink
+--- @param link url-open.RowResolvedLink
 --- @param id? integer
 --- @return integer id
 local function set_active_mark(bufnr, link, id)
@@ -115,7 +115,7 @@ end
 --- @param bufnr integer
 --- @param first_row integer
 --- @param last_row integer
---- @param links url-open.ResolvedLink[]
+--- @param links url-open.RowResolvedLink[]
 --- @param link_count integer valid entries in `links`
 local function sync_link_marks(bufnr, first_row, last_row, links, link_count)
     -- `last_row - 1 == -1` would mean "end of buffer" and wipe unrelated marks.
@@ -197,7 +197,7 @@ end
 --- @field win integer|nil window that owns the highlight
 --- @field bufnr integer|nil
 --- @field row integer|nil 0-based
---- @field link url-open.ResolvedLink|nil link currently highlighted
+--- @field link url-open.RowResolvedLink|nil link currently highlighted
 --- @field mark integer|nil extmark id of that highlight
 --- @field dirty? boolean an edit touched the row; the highlight needs redoing
 

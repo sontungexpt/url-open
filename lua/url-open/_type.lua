@@ -23,7 +23,7 @@
 ---@field priority? integer lower wins overlaps; overrides the parser's default priority
 
 --- A link with a resolved 0-based buffer row.
----@class url-open.ResolvedLink : url-open.Link
+---@class url-open.RowResolvedLink : url-open.Link
 ---@field row integer 0-based row the link sits on
 
 --- A Lua pattern or a list of Lua patterns.
@@ -31,10 +31,10 @@
 
 -- Shared parser/provider source types
 
----@alias url-open.Source.Priority number|fun(source: url-open.Source, bufnr: integer, link: url-open.ResolvedLink): number|nil
+---@alias url-open.Source.Priority number|fun(source: url-open.Source, bufnr: integer, link: url-open.RowResolvedLink): number|nil
 
 ---Return true to accept a link when it conflicts
----@alias url-open.Source.VerifyOnConflict fun(source: url-open.Source, bufnr: integer, link: url-open.ResolvedLink): boolean|nil .
+---@alias url-open.Source.VerifyOnConflict fun(source: url-open.Source, bufnr: integer, link: url-open.RowResolvedLink): boolean|nil .
 
 --- Fields shared by parser and provider implementations.
 ---@class url-open.Source

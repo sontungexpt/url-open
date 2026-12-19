@@ -8,11 +8,11 @@ local math_huge = math.huge
 
 local config = require("url-open.config").current
 
----@class (private) url-open.scanner.ResolvedLink.LINK_SOURCE_KEY
+---@class (private) url-open.scanner.RowResolvedLink.LINK_SOURCE_KEY
 local LINK_SOURCE_KEY = {}
 
----@class (private) url-open.scanner.ResolvedLink : url-open.ResolvedLink
----@field [url-open.scanner.ResolvedLink.LINK_SOURCE_KEY] any Internal source stored under LINK_SOURCE_KEY.
+---@class (private) url-open.scanner.RowResolvedLink : url-open.RowResolvedLink
+---@field [url-open.scanner.RowResolvedLink.LINK_SOURCE_KEY] any Internal source stored under LINK_SOURCE_KEY.
 
 local M = {}
 
@@ -257,19 +257,19 @@ end
 --- @param link url-open.Link
 --- @param source url-open.Source
 --- @param row integer
---- @return url-open.scanner.ResolvedLink
+--- @return url-open.scanner.RowResolvedLink
 local function normalize_link(link, source, row)
     link.row = link.row or row
     link.hl_group = link.hl_group or source.hl_group
     link[LINK_SOURCE_KEY] = source
 
-    ---@cast link url-open.scanner.ResolvedLink
+    ---@cast link url-open.scanner.RowResolvedLink
     return link
 end
 
 --- Resolve link priority lazily (only when conflict resolution needs it).
 --- @param bufnr integer
---- @param link url-open.scanner.ResolvedLink
+--- @param link url-open.scanner.RowResolvedLink
 --- @return number
 local function link_priority(bufnr, link)
     local p = link.priority
@@ -289,8 +289,8 @@ local function link_priority(bufnr, link)
 end
 
 --- Sort by position; longer span first when starts match.
---- @param a url-open.ResolvedLink
---- @param b url-open.ResolvedLink
+--- @param a url-open.RowResolvedLink
+--- @param b url-open.RowResolvedLink
 --- @return boolean
 local function by_position(a, b)
     if a.row ~= b.row then return a.row < b.row end
@@ -300,8 +300,8 @@ end
 
 --- Stronger conflicting link first.
 --- @param bufnr integer
---- @param a url-open.ResolvedLink
---- @param b url-open.ResolvedLink
+--- @param a url-open.RowResolvedLink
+--- @param b url-open.RowResolvedLink
 --- @return boolean
 local function wins_over(bufnr, a, b)
     local pa, pb = link_priority(bufnr, a), link_priority(bufnr, b)
@@ -327,9 +327,9 @@ end
 --- @param first_row integer
 --- @param lines string[]
 --- @param parsers url-open.ParserSpec[]
---- @param links? url-open.ResolvedLink[]
+--- @param links? url-open.RowResolvedLink[]
 --- @param count? integer
---- @return url-open.ResolvedLink[]
+--- @return url-open.RowResolvedLink[]
 --- @return integer
 function M.collect_parser_links(bufnr, first_row, lines, parsers, links, count)
     links = links or {}
@@ -413,9 +413,9 @@ end
 --- @param first_row integer
 --- @param last_row integer
 --- @param providers? url-open.ProviderSpec[]
---- @param links? url-open.ResolvedLink[]
+--- @param links? url-open.RowResolvedLink[]
 --- @param count? integer
---- @return url-open.ResolvedLink[]
+--- @return url-open.RowResolvedLink[]
 --- @return integer
 function M.collect_provider_links(bufnr, first_row, last_row, providers, links, count)
     links = links or {}
@@ -455,8 +455,8 @@ end
 --- non-true value.
 ---
 --- @param bufnr integer
---- @param ... url-open.ResolvedLink[]|nil
---- @return url-open.ResolvedLink[] links
+--- @param ... url-open.RowResolvedLink[]|nil
+--- @return url-open.RowResolvedLink[] links
 --- @return integer count
 function M.resolve_overlaps(bufnr, ...)
     local items = {}
@@ -567,7 +567,7 @@ end
 --- @param last_row integer 0-based exclusive
 --- @param parsers? url-open.ParserSpec[]
 --- @param providers? url-open.ProviderSpec[]
---- @return url-open.ResolvedLink[] links
+--- @return url-open.RowResolvedLink[] links
 --- @return integer count
 function M.collect_links(bufnr, first_row, last_row, parsers, providers)
     if first_row >= last_row then return {}, 0 end
@@ -596,10 +596,10 @@ end
 --- either contains it or is the next one to the right. Unless
 --- `exact_cursor_match` is set, a column past every link picks the last one.
 ---
---- @param links url-open.ResolvedLink[]
+--- @param links url-open.RowResolvedLink[]
 --- @param col integer 0-based byte column
 --- @param exact? boolean override config.exact_cursor_match
---- @return url-open.ResolvedLink|nil
+--- @return url-open.RowResolvedLink|nil
 function M.pick(links, col, exact)
     local count = #links
     if exact == nil then exact = config.exact_cursor_match end
@@ -627,7 +627,7 @@ local row_cache = { bufnr = nil, row = nil, tick = nil, links = nil }
 --- @param bufnr integer
 --- @param row integer 0-based
 --- @param force? boolean skip the cache
---- @return url-open.ResolvedLink[]
+--- @return url-open.RowResolvedLink[]
 function M.row_links(bufnr, row, force)
     local tick = api.nvim_buf_get_changedtick(bufnr)
 
@@ -648,7 +648,7 @@ end
 --- @param row integer 0-based
 --- @param col integer 0-based byte column
 --- @param exact? boolean override config.exact_cursor_match
---- @return url-open.ResolvedLink|nil
+--- @return url-open.RowResolvedLink|nil
 function M.link_at(bufnr, row, col, exact)
     return M.pick(M.row_links(bufnr, row), col, exact)
 end
