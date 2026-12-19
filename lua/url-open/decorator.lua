@@ -343,7 +343,6 @@ local function clear_buffer(bufnr)
     local state = rawget(buffers, bufnr)
     if state then state.dirty = nil end
     if cursor.bufnr == bufnr then forget_cursor() end
-    Scanner.invalidate(bufnr)
     clear_marks(bufnr)
 end
 
@@ -352,7 +351,6 @@ end
 local function forget_buffer(bufnr)
     buffers[bufnr] = nil
     reset_cursor(bufnr)
-    Scanner.invalidate(bufnr)
 end
 
 -- ============================================================================
@@ -598,19 +596,12 @@ local function attach_buffer(bufnr)
             local structural = last_row ~= new_last_row
             mark_dirty(buf, first_row, structural and math_huge or math_max(new_last_row, first_row + 1))
 
-            Scanner.on_edit(buf, tick, first_row, last_row, new_last_row)
-
             if cursor.bufnr == buf and cursor.row
                 and first_row <= cursor.row
                 and (cursor.row < last_row or structural)
             then
                 cursor.dirty = true
             end
-        end,
-
-        on_changedtick = function(_, buf, tick)
-            if buffers[buf].token ~= token then return end
-            Scanner.on_tick(buf, tick)
         end,
 
         on_reload = function(_, buf)
@@ -622,7 +613,6 @@ local function attach_buffer(bufnr)
             end
 
             mark_dirty(buf, 0, math_huge)
-            Scanner.invalidate(buf)
             if cursor.bufnr == buf then cursor.dirty = true end
         end,
 
@@ -811,7 +801,6 @@ function M.invalidate(bufnr, first_row, last_row)
         local row = cursor.row
         if row and row >= first_row and row < last_row then
             cursor.dirty = true
-            update_active(true)
         end
     end
     mark_dirty(bufnr, first_row, last_row)

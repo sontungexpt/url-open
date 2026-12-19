@@ -78,7 +78,7 @@ local function request(bufnr)
     if #clients == 0 then
         if cache[bufnr] then
             cache[bufnr] = nil
-            require("url-open.decorator").invalidate(bufnr)
+            require("url-open").invalidate(bufnr)
         end
         return
     end

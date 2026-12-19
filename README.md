@@ -584,7 +584,7 @@ url_open.refresh_highlighting(0)                   -- re-scan visible rows in th
 url_open.refresh_highlighting(win)                 -- re-scan visible rows in a window
 url_open.invalidate_highlighting(0)                -- mark buffer rows dirty (refresh highlights if enabled)
 url_open.invalidate_highlighting(bufnr, first, last) -- mark range dirty (0-based, exclusive end)
-url_open.invalidate(0)                             -- clear scanner cache + refresh highlights
+url_open.invalidate(0)                             -- clear scanner cache + refresh highlights (use for async providers)
 url_open.invalidate(bufnr, first, last)            -- same, for a range
 ```
 
