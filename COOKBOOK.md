@@ -255,7 +255,7 @@ A parser can use `pattern + resolve`, `parse`, or both.
 - url-open checks each line with your Lua pattern.
 - String/list: patterns are searched in order.
 - Function: return `patterns` and optional `is_final`.
-  - `is_final == true` means stop trying later patterns.
+  - `is_final == true` means the returned pattern is final for the current scan: url-open reuses it for remaining lines and stops calling the pattern function.
 - Tip: start simple. If the full match is the URL, you don't need `resolve`.
 - Lua pattern docs: `:help lua-patterns` (not regex).
 
