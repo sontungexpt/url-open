@@ -23,7 +23,7 @@ https://github.com/user-attachments/assets/35026989-32fa-412c-a057-c421171cb370
 - 📦 **Package-aware** — GitHub, npm, Homebrew, Cargo, RubyGems, Docker, PyPI, Go, Composer, NuGet, Java, Kotlin, and Nix flake refs/packages
 - 📁 **Local paths** — `~/file`, absolute, Windows drive/UNC, env-var, and relative paths
 - 🎯 **Cursor control** — exact match or the familiar next-link-on-the-row behavior
-- ⌨️ **Native `gx`** — created by default; disable it and bind your own if you prefer
+- ⌨️ **Native mappings** — `gx` and `<C-LeftMouse>` by default; disable and bind your own if you prefer
 - 🧩 **Custom parsers/providers** — add your own link sources in one table entry
 
 ## Requirements
@@ -50,7 +50,7 @@ vim.pack.add({
 require("url-open").setup({})
 ```
 
-No configuration is required — `opts = {}` uses the default config and creates a native `gx` mapping. You can also call `open_url_under_cursor()` directly.
+No configuration is required — `opts = {}` uses the default config and creates native mappings (`gx`, `<C-LeftMouse>`). You can also call `open_url_under_cursor()` directly.
 
 ## Setup
 
@@ -111,7 +111,7 @@ require("url-open").setup({
 
     -- Built-in parsers.
     parsers = {
-        --- Priority starts from 100000
+        --- Default parser priorities start at 100000 (spaced to leave room for custom parsers).
         urls = {
             path = "url-open.parsers.urls",
             enabled = true,
@@ -122,7 +122,7 @@ require("url-open").setup({
         path = {
             path = "url-open.parsers.path",
             enabled = true,
-            priority = 100001,
+            priority = 100010,
         },
 
         -- Neovim / Zsh config folders and any .zshrc.
@@ -147,7 +147,7 @@ require("url-open").setup({
 
                 return false
             end,
-            priority = 100002,
+            priority = 100020,
         },
 
         npm = {
@@ -411,8 +411,10 @@ require("url-open").setup({
 
 ### Native keymap
 
-`url-open` creates a native `gx` keymap by default (`native_mapping = true`),
-so pressing `gx` in normal mode opens the URL or path under the cursor.
+`url-open` creates native mappings by default (`native_mapping = true`):
+
+- `gx` opens the URL or path chosen at the cursor.
+- `<C-LeftMouse>` clicks then opens only when the click is on a link (exact match, no missing-link warning).
 
 If you prefer your own mapping, disable it:
 
@@ -424,6 +426,11 @@ require("url-open").setup({
 vim.keymap.set("n", "gx", function()
     require("url-open").open_url_under_cursor()
 end, { desc = "Open URL under cursor" })
+
+vim.keymap.set("n", "<C-LeftMouse>", "<LeftMouse><Cmd>lua require('url-open').open_url_under_cursor({ exact_cursor_match = true, notify_missing = false })<CR>", {
+    silent = true,
+    desc = "Open link (Ctrl+click)",
+})
 ```
 
 The active highlight always shows the link that will open.
@@ -587,6 +594,7 @@ Control fields (`name`, `enabled`, `priority`, `config`, `path`) belong in the
 | `name?`               | `string`                                                                                                                                          | Source name. Defaults to the key in `parsers`/`providers`.                                                                                                                                                  |
 | `enabled?`            | `boolean` \| `string` \| `string[]` \| `fun(bufnr: integer, bufname: string): boolean\|nil`                                                     | Runs only when `true`, when a Lua pattern matches the buffer name, or when the function returns `true`. Absent means off.                                                                                   |
 | `priority?`           | `number` \| `fun(source: url-open.Source, bufnr: integer, link: url-open.ResolvedLink): number\|nil`                                            | Default priority for this source's links; lower wins overlaps before span length is considered. If missing, it falls back to `math.huge`.                                                                   |
+| `hl_group?`           | `string`                                                                                                                                          | Default highlight group for links from this source (a link's own `hl_group` wins).                                                                                                                          |
 | `config?`             | `table<string, any>`                                                                                                                              | Free-form options passed to your parser/provider (unused by `url-open` itself).                                                                                                                             |
 | `path?`               | `string`                                                                                                                                          | Lazy require path to a parser/provider module. The module is loaded on first use.                                                                                                                           |
 | `pattern?`            | `string` \| `string[]` \| `fun(parser: url-open.ParserSpec, line: string, bufnr: integer, row: integer): url-open.Parser.Pattern\|nil, boolean?` | Lua pattern(s) to search each line with. Function form may return `(patterns, is_final)`; when `is_final` is truthy, later patterns are skipped.                                                            |
@@ -804,6 +812,10 @@ local url_open = require("url-open")
 
 url_open.setup(opts)                  -- configure + start highlighting
 url_open.open_url_under_cursor()      -- open the link chosen by the cursor
+url_open.open_url_under_cursor({      -- optional overrides
+    exact_cursor_match = true,        -- only when cursor/click is on the link
+    notify_missing = false,           -- suppress "No link found under cursor"
+})
 url_open.enable_highlighting()        -- enable globally, resume every buffer
 url_open.enable_highlighting(0)       -- resume only the current buffer
 url_open.enable_highlighting(bufnr)   -- resume only that buffer
@@ -821,8 +833,31 @@ means the current buffer, and any other number targets that buffer.
 `refresh_highlighting(win)` and `invalidate_highlighting(bufnr, ...)` require a
 window/buffer number (`0` for current).
 
-No user commands are registered. A native `gx` mapping is created by default;
-see [Native keymap](#native-keymap) to replace or disable it.
+No user commands are registered. Native mappings are created by default;
+see [Native keymap](#native-keymap) to replace or disable them.
+
+## Autocmds
+
+`url-open` emits `User` autocmds:
+
+```lua
+vim.api.nvim_create_autocmd("User", {
+  pattern = "UrlOpenHighlightStart",
+  callback = function(args)
+    local bufnr = args.data.buf
+  end,
+})
+
+vim.api.nvim_create_autocmd("User", {
+  pattern = "UrlOpenConfirmStart",
+  callback = function(args)
+    local bufnr = args.data.buf
+  end,
+})
+```
+
+- `UrlOpenHighlightStart`: before a highlight flush pass for a buffer.
+- `UrlOpenConfirmStart`: before opening the confirm UI.
 
 ## Troubleshooting
 

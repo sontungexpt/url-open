@@ -33,7 +33,8 @@ function M.invalidate_highlighting(bufnr, first_row, last_row)
 end
 
 --- Open the URL chosen by the cursor position.
-function M.open_url_under_cursor()
+--- @param opts? { exact_cursor_match?: boolean, notify_missing?: boolean }
+function M.open_url_under_cursor(opts)
     local win = api.nvim_get_current_win()
     local bufnr = api.nvim_win_get_buf(win)
 
@@ -44,12 +45,15 @@ function M.open_url_under_cursor()
     local Notifier = require("url-open.notifier")
 
     local pos = api.nvim_win_get_cursor(win)
-    local link = Scanner.link_at(bufnr, pos[1] - 1, pos[2])
+    local exact = opts and opts.exact_cursor_match
+    local link = Scanner.link_at(bufnr, pos[1] - 1, pos[2], exact)
     local target = link and link.target
     local kind = link and link.kind
 
     if not target then
-        Notifier.warn("No link found under cursor")
+        if not (opts and opts.notify_missing == false) then
+            Notifier.warn("No link found under cursor")
+        end
         return
     end
 
@@ -87,9 +91,16 @@ function M.setup(opts)
         vim.keymap.set("n", "gx", M.open_url_under_cursor, {
             desc = "Open Link under cursor",
         })
+
+        vim.keymap.set("n", "<C-LeftMouse>", "<LeftMouse><Cmd>lua require('url-open').open_url_under_cursor({ exact_cursor_match = true, notify_missing = false })<CR>", {
+            silent = true,
+            desc = "Open link (Ctrl+click)",
+        })
     end
 
-    vim.schedule(M.enable_highlighting)
+    if config.highlight then
+        vim.schedule(M.enable_highlighting)
+    end
 end
 
 return M

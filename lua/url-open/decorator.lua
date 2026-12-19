@@ -100,6 +100,7 @@ end
 --- Remove every mark the plugin owns in a buffer.
 --- @param bufnr integer
 local function clear_marks(bufnr)
+    if not api.nvim_buf_is_valid(bufnr) then return end
     clear_link_marks(bufnr)
     clear_active_mark(bufnr)
 end
@@ -229,7 +230,10 @@ local buffers = setmetatable({}, {
 --- @param bufnr integer
 --- @return boolean
 local function is_skipped(bufnr)
-    return is_excluded(bufnr) or buffers[bufnr].disabled == true
+    if not api.nvim_buf_is_loaded(bufnr) then return true end
+    return is_excluded(bufnr)
+        or buffers[bufnr].disabled == true
+        or (config.highlight.link == false and config.highlight.active == false)
 end
 
 -- ============================================================================
@@ -272,7 +276,7 @@ local function update_active(force)
     local win = api.nvim_get_current_win()
     local bufnr = api.nvim_win_get_buf(win)
 
-    if not api.nvim_buf_is_loaded(bufnr) or is_skipped(bufnr) then
+    if is_skipped(bufnr) then
         reset_cursor()
         return
     end
@@ -332,7 +336,8 @@ end
 --- Drop pending work and every mark of a buffer.
 --- @param bufnr integer
 local function clear_buffer(bufnr)
-    buffers[bufnr].dirty = nil
+    local state = rawget(buffers, bufnr)
+    if state then state.dirty = nil end
     if cursor.bufnr == bufnr then forget_cursor() end
     Scanner.invalidate(bufnr)
     clear_marks(bufnr)
@@ -443,14 +448,19 @@ end
 ---@param dirty_ranges url-open.decorator.DirtyRange[]
 local function flush_dirty(bufnr, dirty_ranges)
     local state = buffers[bufnr]
-    if state.dirty ~= dirty_ranges then return end -- stale timer
-    state.dirty = nil                              -- consume before rendering
+    if state.dirty ~= dirty_ranges then return end -- stale scheduled flush
+    state.dirty = nil                              -- consume before rendering so new dirty ranges can reschedule
 
-    if not enabled or not api.nvim_buf_is_loaded(bufnr) then return end
-    if is_skipped(bufnr) then
+    if not enabled or is_skipped(bufnr) then
         clear_buffer(bufnr)
         return
     end
+
+    api.nvim_exec_autocmds("User", {
+        pattern = "UrlOpenHighlightStart",
+        modeline = false,
+        data = { buf = bufnr },
+    })
 
     if config.highlight.link == false then
         clear_link_marks(bufnr)
@@ -634,8 +644,6 @@ local function prepare_window(win)
     if not enabled or not api.nvim_win_is_valid(win) then return end
 
     local bufnr = api.nvim_win_get_buf(win)
-    if not api.nvim_buf_is_loaded(bufnr) then return end
-
     if is_skipped(bufnr) then
         clear_buffer(bufnr)
         return

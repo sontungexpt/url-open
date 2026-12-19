@@ -20,7 +20,7 @@
 ---@field kind?     "url"|"path" Optional parser hint for target classification: "url" or "path"
 ---@field hl_group? string highlight group; defaults to the built-in link group
 ---@field row?      integer row the link sits on; defaults to the row being parsed
----@field priority? number lower wins overlaps; overrides the parser's default priority
+---@field priority? integer lower wins overlaps; overrides the parser's default priority
 
 --- A link with a resolved 0-based buffer row.
 ---@class url-open.ResolvedLink : url-open.Link
@@ -32,18 +32,22 @@
 -- Shared parser/provider source types
 
 ---@alias url-open.Source.Priority number|fun(source: url-open.Source, bufnr: integer, link: url-open.ResolvedLink): number|nil
----@alias url-open.Source.Enabled boolean|string|string[]|fun(bufnr: integer, bufname: string): boolean|nil
+
+---Return true to accept a link when it conflicts
+---@alias url-open.Source.VerifyOnConflict fun(source: url-open.Source, bufnr: integer, link: url-open.ResolvedLink): boolean|nil .
 
 --- Fields shared by parser and provider implementations.
 ---@class url-open.Source
 ---@field name? string name; defaults to its key in config
 ---@field path? string module whose implementation callbacks are loaded lazily
 ---@field priority? url-open.Source.Priority Lower wins when links overlap.
----@field verify_on_conflict? fun(source: url-open.Source, bufnr: integer, link: url-open.ResolvedLink): boolean|nil Return true to accept a link when it conflicts.
+---@field verify_on_conflict? url-open.Source.VerifyOnConflict
+---@field hl_group? string highlight group to use for link highlighting
 
+---@alias url-open.SourceSpec.Enabled boolean|string|string[]|fun(bufnr: integer, bufname: string): boolean|nil
 --- Fields shared by parser and provider config entries.
 ---@class url-open.SourceSpec : url-open.Source
----@field enabled? url-open.Source.Enabled
+---@field enabled? url-open.SourceSpec.Enabled
 
 -- Parsers
 

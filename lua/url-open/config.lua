@@ -43,18 +43,18 @@ local config = {
     },
 
     parsers = {
-        --- Priority starts from 100000
+        --- Default parser priorities start at 100000 (spaced to leave room for custom parsers).
         urls = {
             path = "url-open.parsers.urls",
             enabled = true,
-            priority = 100000
+            priority = 100000,
         },
 
         -- Any file: local filesystem paths.
         path = {
             path = "url-open.parsers.path",
             enabled = true,
-            priority = 100001,
+            priority = 100010,
         },
 
         github = {
@@ -78,7 +78,7 @@ local config = {
 
                 return false
             end,
-            priority = 100002,
+            priority = 100020,
         },
 
         npm = {

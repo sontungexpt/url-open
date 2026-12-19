@@ -1,6 +1,4 @@
 local vim = vim
-local Highlights = require("url-open.highlights")
-Highlights.ensure("confirm")
 local CONFIRM_NS = vim.api.nvim_create_namespace("url-open.confirm")
 
 --- @class url-open.opener.confirm.ui
@@ -18,6 +16,9 @@ local KEY_DEFAULT_APP = "O"
 function M.open(prompt, on_choice)
     local api, fn = vim.api, vim.fn
     local max, min, floor, ceil = math.max, math.min, math.floor, math.ceil
+
+
+    local Highlights = require("url-open.highlights")
 
     local body = vim.split(prompt.text, "\n", { plain = true })
     local columns, lines_total, cmdheight = vim.o.columns, vim.o.lines, vim.o.cmdheight
@@ -83,11 +84,19 @@ function M.open(prompt, on_choice)
         { "  ",                                                                  hl },
         { ((not default_yes) and ("[" .. KEY_NO .. "]") or KEY_NO) .. " No", hl },
     }
+
     if prompt.allow_os_open then
         footer[4] = { "  ", hl }
         footer[5] = { KEY_DEFAULT_APP .. " " .. (prompt.warning and "Default app (unsafe)" or "Default app"), hl }
     end
 
+    api.nvim_exec_autocmds("User", {
+        pattern = "UrlOpenConfirmStart",
+        modeline = false,
+        data = { buf = buf },
+    })
+
+    Highlights.ensure("confirm")
     local opened, win = pcall(api.nvim_open_win, buf, true, {
         relative = "editor",
         row = row,
@@ -117,6 +126,7 @@ function M.open(prompt, on_choice)
         .. (warning and Highlights.CONFIRM_BORDER_WARNING or Highlights.CONFIRM_BORDER)
         .. ",FloatTitle:" .. (warning and Highlights.CONFIRM_TITLE_WARNING or Highlights.CONFIRM_TITLE)
         .. ",FloatFooter:" .. Highlights.CONFIRM_FOOTER
+
 
     local chosen
     local function choose(choice)

@@ -260,6 +260,7 @@ end
 --- @return url-open.scanner.ResolvedLink
 local function normalize_link(link, source, row)
     link.row = link.row or row
+    link.hl_group = link.hl_group or source.hl_group
     link[LINK_SOURCE_KEY] = source
 
     ---@cast link url-open.scanner.ResolvedLink
@@ -597,10 +598,11 @@ end
 ---
 --- @param links url-open.ResolvedLink[]
 --- @param col integer 0-based byte column
+--- @param exact? boolean override config.exact_cursor_match
 --- @return url-open.ResolvedLink|nil
-function M.pick(links, col)
+function M.pick(links, col, exact)
     local count = #links
-    local exact = config.exact_cursor_match
+    if exact == nil then exact = config.exact_cursor_match end
 
     for i = 1, count do
         local link = links[i]
@@ -645,9 +647,10 @@ end
 --- @param bufnr integer
 --- @param row integer 0-based
 --- @param col integer 0-based byte column
+--- @param exact? boolean override config.exact_cursor_match
 --- @return url-open.ResolvedLink|nil
-function M.link_at(bufnr, row, col)
-    return M.pick(M.row_links(bufnr, row), col)
+function M.link_at(bufnr, row, col, exact)
+    return M.pick(M.row_links(bufnr, row), col, exact)
 end
 
 --- Text edit (same arguments as `on_lines`). An edit that touches or moves the
