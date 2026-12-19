@@ -60,7 +60,14 @@ The smallest working config:
 require("url-open").setup({})
 ```
 
-Press `gx` on a highlighted link to open it. See [Native keymap](#native-keymap) if you want to replace the mapping.
+## Usage
+
+- Press `gx` on a link/path to open it.
+- Or `<C-LeftMouse>` to open a link by click (only when the click is on a link).
+- Links are highlighted in visible rows; the active link is the one `gx` will open.
+- If `confirm.enabled = true` (default), url-open asks/checks before opening.
+
+To use your own mapping, see [Native keymap](#native-keymap).
 
 ### Default config
 
@@ -233,86 +240,6 @@ require("url-open").setup({
 > are merged; lists are replaced, not appended. Calling `setup()` again layers
 > changes on top of the current config.
 
-## Detection
-
-### Any file
-
-| Text                            | Opens                      |
-| ------------------------------- | -------------------------- |
-| `https://example.com/docs`      | `https://example.com/docs` |
-| `<https://example.com>`         | `https://example.com`      |
-| `[docs](https://example.com)`   | `https://example.com`      |
-| `ftp://host/file`, `ssh://host` | the URL as written         |
-| `file:///tmp/a`                 | the local path `/tmp/a`    |
-| `www.example.com`               | `https://www.example.com`  |
-
-Explicit URL schemes and `www.` links are detected. Bare host names such as
-`example.com` are not treated as URLs.
-
-### Local paths
-
-Local paths are detected in any file. By default, before opening a path,
-`url-open` asks for confirmation and opens it in your default application or in
-Neovim. The
-plugin also finds paths in HTML/XML resource attributes (`src`, `href`,
-`poster`, `data`, `action`, `formaction`, `cite`, `background`, `longdesc`,
-`manifest`, `xlink:href`) and in quoted strings that contain spaces.
-
-| Text                                                | Opens                                                      |
-| --------------------------------------------------- | ---------------------------------------------------------- |
-| `~/path/to/file`, `~\\path\\to\\file`               | the path with `~` expanded to the home directory           |
-| `~root/notes.txt`                                   | the named user's home directory                            |
-| `/tmp/file`, `./file`, `../file`                    | the matching file or folder                                |
-| `dir/sub/file.txt`, `src/init.lua`                  | the relative path, resolved against the buffer's directory |
-| `C:\\Users\\me\\file`, `C:/Users/me/file`           | the Windows path (Windows only)                            |
-| `\\\\server\\share\\file`                           | the UNC path (Windows only)                                |
-| `$HOME/file`, `${HOME}/file`, `%USERPROFILE%\\file` | the path with the environment variable expanded            |
-| `<a href="docs/file.md">link</a>`                   | `docs/file.md` extracted from the HTML attribute           |
-| `"~/My Documents/report.pdf"`                       | the quoted path with spaces resolved                       |
-
-Quoted paths may contain spaces: `"~/My Documents/report.pdf"` and
-`` `~/My Documents/report.pdf` `` both work.
-
-False positives are guarded: URI schemes, `user@host:` references, MIME types
-(`image/png`), host-like names (`www.example.com`, `example.com`), ISO dates,
-and glob/regex characters are not treated as paths. Extensionless absolute
-paths are only accepted if their root is in the allowlist (`/tmp`, `/etc`,
-`/usr`, …) or the target exists on disk. Quoted relative paths need a file-like
-tail or a trailing directory separator unless the target exists.
-
-A bare relative path such as `foo/bar` is intentionally skipped to avoid
-matching package references and URL fragments; use a file extension or another
-separator to make it explicit.
-
-### Built-in parsers
-
-| Parser           | Where it works                                                                     | Opens                                                                                |
-| ---------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `urls`           | any file                                                                           | explicit schemes, autolinks, Markdown links                                          |
-| `path`           | any file                                                                           | local filesystem paths (home, absolute, Windows, UNC, env-var, relative)             |
-| `github`         | Neovim / Zsh config folders, `.zshrc`                                              | `https://github.com/owner/repo`                                                      |
-| `npm`            | `package.json`                                                                     | npm package pages                                                                    |
-| `brew`           | `Brewfile`                                                                         | Homebrew formula pages                                                               |
-| `cargo`          | `Cargo.toml`                                                                       | crates.io crate pages                                                                |
-| `rubygems`       | `Gemfile`, `gems.rb`                                                               | RubyGems gem pages                                                                   |
-| `docker`         | `Dockerfile`, `Containerfile`                                                      | Docker Hub images                                                                    |
-| `pypi`           | `requirements*.txt`, `pyproject.toml`, `Pipfile`                                   | PyPI projects                                                                        |
-| `go`             | `go.mod`                                                                           | pkg.go.dev modules                                                                   |
-| `composer`       | `composer.json`                                                                    | Packagist packages                                                                   |
-| `nuget`          | `*.csproj`, `*.fsproj`, `*.vbproj`, `packages.config`                              | NuGet packages                                                                       |
-| `maven`          | `pom.xml`                                                                          | Maven Central artifacts                                                              |
-| `gradle`         | `*.gradle`, `*.gradle.kts`                                                         | Maven Central / Google Maven / JitPack artifacts                                     |
-| `gradle_catalog` | `libs.versions.toml`, `lib.versions.toml`, `libs.version.toml`, `lib.version.toml` | Maven Central / Google Maven / JitPack artifacts and Gradle plugin markers           |
-| `nix`            | `*.nix`, `flake.lock`                                                              | GitHub/GitLab/SourceHut flake refs, `nixpkgs#package`, and `flake.lock` GitHub nodes |
-
-> The `github` parser only runs inside the Neovim config folder
-> (`XDG_CONFIG_HOME/nvim`, or `%LOCALAPPDATA%\nvim` on Windows), the Zsh config
-> folder (`ZDOTDIR`), or any file named `.zshrc`. Other parsers only run on the
-> files listed above.
-
-For manual parser fixtures and expected valid/invalid matches, see
-[`docs/test/README.md`](./docs/test/README.md).
-
 ## Opening and safety
 
 **Recommended (default):** keep `confirm.enabled = true`.
@@ -483,7 +410,121 @@ vim.api.nvim_set_hl(0, "UrlOpenConfirmLink", { fg = "#7aa2f7", bold = true })
 All groups are activated only when their feature is first used and are restored
 after a `ColorScheme` change.
 
-## Parsers
+## Skipped buffers
+
+Explorers, prompts, and notifications are skipped by default. To replace the
+lists:
+
+```lua
+require("url-open").setup({
+    excluded = {
+        filetypes = { "NvimTree", "neo-tree", "oil", "notify" },
+        buftypes  = { "prompt" },
+        buffer = function(bufnr)
+            return false -- return true to skip this buffer
+        end,
+    },
+})
+```
+
+To skip a single buffer at runtime, use the Lua API:
+
+```lua
+require("url-open").disable_highlighting(0)     -- current buffer
+require("url-open").disable_highlighting(bufnr) -- specific buffer
+require("url-open").enable_highlighting(0)      -- resume current buffer
+require("url-open").enable_highlighting(bufnr)  -- resume specific buffer
+require("url-open").enable_highlighting()       -- resume every buffer
+```
+
+## Detection
+
+### Any file
+
+| Text                            | Opens                      |
+| ------------------------------- | -------------------------- |
+| `https://example.com/docs`      | `https://example.com/docs` |
+| `<https://example.com>`         | `https://example.com`      |
+| `[docs](https://example.com)`   | `https://example.com`      |
+| `ftp://host/file`, `ssh://host` | the URL as written         |
+| `file:///tmp/a`                 | the local path `/tmp/a`    |
+| `www.example.com`               | `https://www.example.com`  |
+
+Explicit URL schemes and `www.` links are detected. Bare host names such as
+`example.com` are not treated as URLs.
+
+### Local paths
+
+Local paths are detected in any file. By default, before opening a path,
+`url-open` asks for confirmation and opens it in your default application or in
+Neovim. The
+plugin also finds paths in HTML/XML resource attributes (`src`, `href`,
+`poster`, `data`, `action`, `formaction`, `cite`, `background`, `longdesc`,
+`manifest`, `xlink:href`) and in quoted strings that contain spaces.
+
+| Text                                                | Opens                                                      |
+| --------------------------------------------------- | ---------------------------------------------------------- |
+| `~/path/to/file`, `~\\path\\to\\file`               | the path with `~` expanded to the home directory           |
+| `~root/notes.txt`                                   | the named user's home directory                            |
+| `/tmp/file`, `./file`, `../file`                    | the matching file or folder                                |
+| `dir/sub/file.txt`, `src/init.lua`                  | the relative path, resolved against the buffer's directory |
+| `C:\\Users\\me\\file`, `C:/Users/me/file`           | the Windows path (Windows only)                            |
+| `\\\\server\\share\\file`                           | the UNC path (Windows only)                                |
+| `$HOME/file`, `${HOME}/file`, `%USERPROFILE%\\file` | the path with the environment variable expanded            |
+| `<a href="docs/file.md">link</a>`                   | `docs/file.md` extracted from the HTML attribute           |
+| `"~/My Documents/report.pdf"`                       | the quoted path with spaces resolved                       |
+
+Quoted paths may contain spaces: `"~/My Documents/report.pdf"` and
+`` `~/My Documents/report.pdf` `` both work.
+
+False positives are guarded: URI schemes, `user@host:` references, MIME types
+(`image/png`), host-like names (`www.example.com`, `example.com`), ISO dates,
+and glob/regex characters are not treated as paths. Extensionless absolute
+paths are only accepted if their root is in the allowlist (`/tmp`, `/etc`,
+`/usr`, …) or the target exists on disk. Quoted relative paths need a file-like
+tail or a trailing directory separator unless the target exists.
+
+A bare relative path such as `foo/bar` is intentionally skipped to avoid
+matching package references and URL fragments; use a file extension or another
+separator to make it explicit.
+
+### Built-in parsers
+
+| Parser           | Where it works                                                                     | Opens                                                                                |
+| ---------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `urls`           | any file                                                                           | explicit schemes, autolinks, Markdown links                                          |
+| `path`           | any file                                                                           | local filesystem paths (home, absolute, Windows, UNC, env-var, relative)             |
+| `github`         | Neovim / Zsh config folders, `.zshrc`                                              | `https://github.com/owner/repo`                                                      |
+| `npm`            | `package.json`                                                                     | npm package pages                                                                    |
+| `brew`           | `Brewfile`                                                                         | Homebrew formula pages                                                               |
+| `cargo`          | `Cargo.toml`                                                                       | crates.io crate pages                                                                |
+| `rubygems`       | `Gemfile`, `gems.rb`                                                               | RubyGems gem pages                                                                   |
+| `docker`         | `Dockerfile`, `Containerfile`                                                      | Docker Hub images                                                                    |
+| `pypi`           | `requirements*.txt`, `pyproject.toml`, `Pipfile`                                   | PyPI projects                                                                        |
+| `go`             | `go.mod`                                                                           | pkg.go.dev modules                                                                   |
+| `composer`       | `composer.json`                                                                    | Packagist packages                                                                   |
+| `nuget`          | `*.csproj`, `*.fsproj`, `*.vbproj`, `packages.config`                              | NuGet packages                                                                       |
+| `maven`          | `pom.xml`                                                                          | Maven Central artifacts                                                              |
+| `gradle`         | `*.gradle`, `*.gradle.kts`                                                         | Maven Central / Google Maven / JitPack artifacts                                     |
+| `gradle_catalog` | `libs.versions.toml`, `lib.versions.toml`, `libs.version.toml`, `lib.version.toml` | Maven Central / Google Maven / JitPack artifacts and Gradle plugin markers           |
+| `nix`            | `*.nix`, `flake.lock`                                                              | GitHub/GitLab/SourceHut flake refs, `nixpkgs#package`, and `flake.lock` GitHub nodes |
+
+> The `github` parser only runs inside the Neovim config folder
+> (`XDG_CONFIG_HOME/nvim`, or `%LOCALAPPDATA%\nvim` on Windows), the Zsh config
+> folder (`ZDOTDIR`), or any file named `.zshrc`. Other parsers only run on the
+> files listed above.
+
+For manual parser fixtures and expected valid/invalid matches, see
+[`docs/test/README.md`](./docs/test/README.md).
+
+## Extending
+
+### When to use parsers vs providers
+
+- **Parsers**: best for text in the buffer that can be detected from lines/filename (URLs, file paths, package names, issue refs). They run on buffer text and are simple to add.
+- **Providers**: best for external or async sources (LSP, index, remote API). They return cached links for a range and refresh asynchronously via `invalidate_highlighting()`.
+
+### Parser config
 
 Every parser is a key in `parsers`. Disable a built-in with `false`:
 
@@ -514,34 +555,7 @@ require("url-open").setup({
 
 > Parser option lists are used as given. They are not merged with defaults.
 
-## Skipped buffers
-
-Explorers, prompts, and notifications are skipped by default. To replace the
-lists:
-
-```lua
-require("url-open").setup({
-    excluded = {
-        filetypes = { "NvimTree", "neo-tree", "oil", "notify" },
-        buftypes  = { "prompt" },
-        buffer = function(bufnr)
-            return false -- return true to skip this buffer
-        end,
-    },
-})
-```
-
-To skip a single buffer at runtime, use the Lua API:
-
-```lua
-require("url-open").disable_highlighting(0)     -- current buffer
-require("url-open").disable_highlighting(bufnr) -- specific buffer
-require("url-open").enable_highlighting(0)      -- resume current buffer
-require("url-open").enable_highlighting(bufnr)  -- resume specific buffer
-require("url-open").enable_highlighting()       -- resume every buffer
-```
-
-## Custom parsers
+### Custom parsers
 
 A parser is a plain Lua table. Register it under a key in `parsers`:
 
@@ -583,9 +597,11 @@ returning `nil`.
 
 The canonical type declarations live in `lua/url-open/_type.lua`.
 
-Control fields (`name`, `enabled`, `priority`, `config`, `path`) belong in the
-`parsers` entry. Implementation fields (`pattern`, `resolve`, `parse`,
-`verify_on_conflict`) can be inline there or exported by a lazy parser module.
+**Where to put fields:**
+
+- In the config entry (`parsers.<name>` / `providers.<name>`): `enabled`, `path`, `config` (and optionally `name`, `priority`, `hl_group`).
+- In a lazy module (`path = "..."`): implementation callbacks like `pattern`, `resolve`, `parse`, `verify_on_conflict` (parsers) or `attach`, `detach`, `provide` (providers). These can also be inline.
+- Do **not** put `enabled`, `path`, or `config` in a lazy module.
 
 | Field                 | Type                                                                                                                                              | Purpose                                                                                                                                                                                                     |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -737,48 +753,25 @@ require("url-open").setup({
 })
 ```
 
-### Overlapping links
+### Providers
 
-When two links on the same row overlap, they are grouped into a cluster and
-compete. Resolution order:
-
-1. Lower `priority` wins (a link's own `priority` overrides its parser's default).
-2. Longer ranges win when priorities are equal.
-3. Earlier discovery order breaks remaining ties.
-
-A link that overlaps an already accepted link is skipped. Any other candidate
-is passed to its parser's optional `verify_on_conflict` callback, which can
-reject false positives (for example, a path that does not exist on disk). If
-the callback returns `true`, the link is accepted; `false` or `nil` lets the
-next candidate try, and its range stays available.
-
-```lua
-require("url-open").setup({
-    parsers = {
-        my_path = {
-            path = "parsers.my_path",
-            priority = 13,
-            -- reject links whose target does not exist, so a lower-ranked
-            -- candidate can take over the same range
-            verify_on_conflict = function(_, bufnr, link)
-                return vim.fn.filereadable(link.target) == 1
-            end,
-        },
-    },
-})
-```
-
-Control fields stay in the config, never in lazy modules.
-
-### Providers (custom link sources)
-
-Providers are cache/event-driven link sources.
-`provide()` must return cached links for the requested range only; when data is
-stale, fetch/update asynchronously and call `invalidate_highlighting()`.
+Providers add links from external sources (for example LSP).
 
 Built-in provider:
 
-- `lsp` (`url-open.providers.lsp`, disabled by default): collects `textDocument/documentLink` results from attached LSP clients that support it. Only links with a `target` are used.
+- `lsp` (`url-open.providers.lsp`, disabled by default): uses `textDocument/documentLink` from attached LSP clients that support it. Only links with a `target` are used.
+
+Enable it:
+
+```lua
+require("url-open").setup({
+  providers = {
+    lsp = { enabled = true },
+  },
+})
+```
+
+Custom provider example:
 
 ```lua
 require("url-open").setup({
@@ -802,6 +795,39 @@ require("url-open").setup({
 ```
 
 Disable a built-in or custom provider with `providers = { name = false }`.
+
+### Overlapping links
+
+When links on the same row overlap, they compete (parsers and providers share
+the same rules).
+
+Resolution order:
+
+1. Lower `priority` wins (a link's own `priority` overrides the source default).
+2. Longer ranges win when priorities are equal.
+3. Earlier discovery order breaks remaining ties.
+
+A link that overlaps an already accepted link is skipped. Any other candidate
+can be checked by the source's optional `verify_on_conflict` callback (for
+example, reject a path that does not exist). If it returns `true`, the link is
+accepted; `false` or `nil` lets the next candidate try.
+
+```lua
+require("url-open").setup({
+    parsers = {
+        my_path = {
+            path = "parsers.my_path",
+            priority = 13,
+            -- reject links whose target does not exist, so a lower-ranked
+            -- candidate can take over the same range
+            verify_on_conflict = function(_, bufnr, link)
+                return vim.fn.filereadable(link.target) == 1
+            end,
+        },
+    },
+})
+```
+
 
 ## Lua API
 
@@ -863,6 +889,8 @@ vim.api.nvim_create_autocmd("User", {
   link. Otherwise the active highlight shows what will open.
 - Check that the buffer is not in `excluded.filetypes`, `excluded.buftypes`, or
   your `excluded.buffer` function, and was not disabled via `disable_highlighting(bufnr)`.
+- If `<C-LeftMouse>` does nothing, your terminal/GUI may not pass Ctrl+click to Neovim.
+- For the `lsp` provider, make sure it is enabled and an attached LSP supports `textDocument/documentLink`.
 - Config changes are applied by `setup()`. With lazy.nvim, edit `opts` and
   restart Neovim.
 - After disabling highlights, call `require("url-open").enable_highlighting()`.

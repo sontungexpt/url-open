@@ -233,7 +233,9 @@ local function is_skipped(bufnr)
     if not api.nvim_buf_is_loaded(bufnr) then return true end
     return is_excluded(bufnr)
         or buffers[bufnr].disabled == true
-        or (config.highlight.link == false and config.highlight.active == false)
+        or (type(config.highlight) == "table"
+            and config.highlight.link == false
+            and config.highlight.active == false)
 end
 
 -- ============================================================================
@@ -268,7 +270,9 @@ end
 local function update_active(force)
     if not enabled then return end
 
-    if config.highlight.active == false then
+    if type(config.highlight) == "table"
+        and config.highlight.active == false
+    then
         reset_cursor()
         return
     end
@@ -462,7 +466,9 @@ local function flush_dirty(bufnr, dirty_ranges)
         data = { buf = bufnr },
     })
 
-    if config.highlight.link == false then
+    if type(config.highlight) == "table"
+        and config.highlight.link == false
+    then
         clear_link_marks(bufnr)
     else
         local visible_ranges, visible_count = collect_visible_ranges(bufnr)
@@ -743,41 +749,40 @@ function M.enable(bufnr)
         state.disabled = nil
     end
 
+    if not enabled then
+        enabled = true
+
+        api.nvim_create_autocmd({
+            "BufWipeout",
+            "BufWinEnter",
+            "WinEnter",
+            "WinScrolled",
+            "TabEnter",
+            "CursorMoved",
+            "CursorMovedI",
+        }, {
+            group = api.nvim_create_augroup(AUGROUP, { clear = true }),
+            callback = function(args)
+                local event = args.event
+                if event == "BufWipeout" then
+                    buffers[args.buf] = nil
+                elseif event == "WinScrolled" then
+                    schedule_scrolled_windows()
+                elseif event == "TabEnter" then
+                    schedule_tab()
+                    update_active()
+                elseif event == "BufWinEnter" then
+                    schedule_window(api.nvim_get_current_win())
+                    update_active()
+                else
+                    update_active()
+                end
+            end,
+        })
+    end
+
     schedule_tab()
     update_active(true)
-
-    if enabled then
-        return
-    end
-    enabled = true
-
-    api.nvim_create_autocmd({
-        "BufWipeout",
-        "BufWinEnter",
-        "WinEnter",
-        "WinScrolled",
-        "TabEnter",
-        "CursorMoved",
-        "CursorMovedI",
-    }, {
-        group = api.nvim_create_augroup(AUGROUP, { clear = true }),
-        callback = function(args)
-            local event = args.event
-            if event == "BufWipeout" then
-                buffers[args.buf] = nil
-            elseif event == "WinScrolled" then
-                schedule_scrolled_windows()
-            elseif event == "TabEnter" then
-                schedule_tab()
-                update_active()
-            elseif event == "BufWinEnter" then
-                schedule_window(api.nvim_get_current_win())
-                update_active()
-            else
-                update_active()
-            end
-        end,
-    })
 end
 
 --- Re-scan visible rows in a window.
