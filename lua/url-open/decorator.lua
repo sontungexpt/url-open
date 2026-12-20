@@ -761,10 +761,10 @@ function M.enable(bufnr)
                 elseif event == "TabEnter" then
                     schedule_tab()
                     update_active()
-                elseif event == "BufWinEnter" then
+                elseif event == "BufWinEnter" or event == "WinEnter" then
                     schedule_window(api.nvim_get_current_win())
                     update_active()
-                else
+                elseif event == "CursorMoved" or event == "CursorMovedI" then
                     update_active()
                 end
             end,
