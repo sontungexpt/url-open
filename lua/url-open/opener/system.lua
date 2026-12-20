@@ -61,7 +61,7 @@ function M.open(path, opts, on_done)
             -- Still allow modelines to be evaluated, but prevent expression-based options from being accepted.
             -- So the file can set some option like: vim: set tabstop=2 shiftwidth=2 expandtab:
             local old_modelineexpr, old_exrc = vim.o.modelineexpr, vim.o.exrc
-            vim.o.modelineexpr, vim.o.exrc = 0, false
+            vim.o.modelineexpr, vim.o.exrc = false, false
             local ok, err = pcall(function()
                 vim.fn.bufload(buf)
                 if buffer_opts.split then
