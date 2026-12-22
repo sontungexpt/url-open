@@ -18,17 +18,23 @@ local augroup = nil
 ---@type table<integer, url-open.providers.lsp.Cache>
 local cache = {}
 
----Convert LSP position to buffer byte column.
+---Convert LSP position character offset to a buffer byte column.
 ---@param bufnr integer
 ---@param pos lsp.Position
 ---@param encoding string
 ---@return integer
 local function col(bufnr, pos, encoding)
-    local ok, byte = pcall(vim.lsp.util._get_line_byte_from_position, bufnr, pos, encoding)
+    local char = pos.character or 0
+    if char == 0 or encoding == "utf-8" or encoding == "utf8" then
+        return char
+    end
+
+    local line = api.nvim_buf_get_lines(bufnr, pos.line, pos.line + 1, false)[1] or ""
+    local ok, byte = pcall(vim.str_byteindex, line, encoding, char, false)
     if ok and type(byte) == "number" then
         return byte
     end
-    return pos.character or 0
+    return char
 end
 
 ---Convert LSP documentLink result to links.
