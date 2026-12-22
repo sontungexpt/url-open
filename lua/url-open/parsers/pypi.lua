@@ -5,31 +5,20 @@
 ---      requests
 ---      requests>=2.31
 ---      requests[security]>=2.31
----      requests==2.31; python_version >= "3.10"
----      requests @ https://example.com/requests.whl
 ---
 ---   2. pyproject.toml
----      [project]
----      dependencies = ["requests>=2.31", "flask>=3.0"]
----
----      [tool.poetry.dependencies]
----      requests = "^2.31"
----
----      [tool.poetry.group.dev.dependencies]
----      pytest = "^8.0"
+---      [project] dependencies = ["requests>=2.31", "flask>=3.0"]
+---      [tool.poetry.dependencies] requests = "^2.31"
+---      [tool.poetry.group.dev.dependencies] pytest = "^8.0"
 ---
 ---   3. Pipfile
----      [packages]
----      requests = "*"
----      "some-package" = { version = ">=1.0" }
----
----      [dev-packages]
----      pytest = "*"
+---      [packages] requests = "*"
+---      [dev-packages] pytest = "*"
 ---
 --- Behavior:
 ---   - Detects package names (not versions/extras/markers).
 ---   - Supports multiline dependency arrays in pyproject.toml.
----   - Skips Python itself (`python`, `python_version`) and dynamic/non-name entries.
+---   - Skips Python itself (`python`, `python_version`).
 ---   - Returns PyPI project URLs.
 ---
 --- API:
@@ -38,378 +27,217 @@
 --- @module 'url-open.parsers.pypi'
 
 local api = vim.api
-
-local str_byte, str_find, str_match, str_sub =
-    string.byte, string.find, string.match, string.sub
+local str_byte, str_find, str_match, str_sub = string.byte, string.find, string.match, string.sub
 local str_lower = string.lower
 
 local shared = require("url-open.parsers.shared")
+local buffer_scan = shared.create_buffer_scan()
 local find_quote_end = shared.find_quote_end
 local skip_space = shared.skip_space
-local buffer_scan = shared.create_buffer_scan()
-
-local PYPI_URL = "https://pypi.org/project/"
-local DEPENDENCIES_KEY = "dependencies"
-
 local BYTE = shared.BYTE
 
--- ============================================================================
--- Patterns
--- ============================================================================
+local PYPI_URL = "https://pypi.org/project/"
 
---- Distribution names followed by a requirement specifier.
+-- Distribution name, then specifier/start of extras/marker/url, or end-of-line.
 local REQ_PATTERN = "^%s*()([%w][%w%-_%.]*)%s*[~<>=!;%[@]"
-
---- Bare distribution names.
 local REQ_END_PATTERN = "^%s*()([%w][%w%-_%.]*)%s*$"
-
---- Bare dependency keys.
-local KEY_PATTERN = "^%s*()([%w][%w%-_%.]*)%s*="
-
---- Quoted dependency keys.
-local QUOTED_KEY_PATTERN = "^%s*([\"'])()([%w][%w%-_%.]*)%1%s*="
-
---- TOML section headers.
+local KEY_PATTERN = '^%s*()([%w][%w%-_%.]*)%s*='
+local QUOTED_KEY_PATTERN = '^%s*(["\'])()([%w][%w%-_%.]*)%1%s*='
 local SECTION_PATTERN = "^%s*%[([^%]]+)%]"
 
 ---@type table<string, true>
-local SKIP = {
-    python = true,
-    python_version = true,
-}
+local SKIP_NAMES = { python = true, python_version = true }
 
--- ============================================================================
--- File detection
--- ============================================================================
-
----@param value string
----@param suffix string
----@return boolean
-local function ends_with(value, suffix)
-    return #value >= #suffix
-        and str_sub(value, -#suffix) == suffix
-end
-
----@param bufnr integer
----@return string|nil kind
+--- Detect supported file kind by buffer name.
+---@param bufnr integer Buffer handle
+---@return "toml"|"pipfile"|"requirements"|nil kind
 local function file_kind(bufnr)
-    local name = str_lower(api.nvim_buf_get_name(bufnr))
-
-    if ends_with(name, "pyproject.toml") then
-        return "toml"
-    end
-
-    if ends_with(name, "pipfile") then
-        return "pipfile"
-    end
-
-    if str_find(name, "requirements", 1, true)
-        and ends_with(name, ".txt")
-    then
-        return "requirements"
-    end
+	local name = str_lower(api.nvim_buf_get_name(bufnr))
+	if str_sub(name, -14) == "pyproject.toml" then return "toml" end
+	if str_sub(name, -7) == "pipfile" then return "pipfile" end
+	if str_sub(name, -4) == ".txt" and str_find(name, "requirements", 1, true) then return "requirements" end
 end
-
--- ============================================================================
--- Dependency recognition
--- ============================================================================
 
 --- Whether a TOML/Pipfile section contains dependency declarations.
----@param section string|nil
----@return boolean
-local function dependency_section(section)
-    return section == "packages"
-        or section == "dev-packages"
-        or (section ~= nil and str_find(section, DEPENDENCIES_KEY, 1, true) ~= nil)
+---@param section string|nil Section name
+---@return boolean ok
+local function is_dependency_section(section)
+	return section == "packages"
+		or section == "dev-packages"
+		or (section ~= nil and str_find(section, "dependencies", 1, true) ~= nil)
 end
 
---- Find the opening bracket of a dependencies array outside strings/comments.
----@param line string
----@return integer|nil open
+--- Find `dependencies = [` on a line (outside strings/comments).
+---@param line string Source line
+---@return integer|nil open 1-based index of `[`
 local function find_dependency_array_open(line)
-    local index = 1
-    local len = #line
-    local key_len = #DEPENDENCIES_KEY
-
-    while index <= len do
-        local byte = str_byte(line, index)
-
-        if byte == BYTE.HASH then
-            return nil
-        end
-
-        if byte == BYTE.DOUBLE_QUOTE or byte == BYTE.SINGLE_QUOTE then
-            local escape = byte == BYTE.DOUBLE_QUOTE and BYTE.BACKSLASH or nil
-            local _, next_pos = find_quote_end(line, index, escape)
-
-            if not next_pos then
-                return nil
-            end
-
-            index = next_pos
-
-        elseif byte == str_byte(DEPENDENCIES_KEY, 1)
-            and str_sub(line, index, index + key_len - 1) == DEPENDENCIES_KEY
-        then
-            local pos = skip_space(line, index + key_len)
-
-            if str_byte(line, pos) == BYTE.EQUALS then
-                pos = skip_space(line, pos + 1)
-
-                if str_byte(line, pos) == BYTE.OPEN_SQUARE then
-                    return pos
-                end
-            end
-
-            index = index + key_len
-        else
-            index = index + 1
-        end
-    end
+	local i, len = 1, #line
+	while i <= len do
+		local b = str_byte(line, i)
+		if b == BYTE.HASH then
+			return nil
+		elseif b == BYTE.DOUBLE_QUOTE or b == BYTE.SINGLE_QUOTE then
+			local esc = b == BYTE.DOUBLE_QUOTE and BYTE.BACKSLASH or nil
+			local _, next_pos = find_quote_end(line, i, esc)
+			if not next_pos then return nil end
+			i = next_pos
+		elseif b == 100 --[[d]] and str_sub(line, i, i + 11) == "dependencies" then
+			local pos = skip_space(line, i + 12)
+			if str_byte(line, pos) == BYTE.EQUALS then
+				pos = skip_space(line, pos + 1)
+				if str_byte(line, pos) == BYTE.OPEN_SQUARE then return pos end
+			end
+			i = i + 12
+		else
+			i = i + 1
+		end
+	end
 end
 
---- Scan one line of a TOML dependency array.
----
---- Tracks nested arrays while ignoring brackets inside strings and comments.
----@param line string
----@param pos integer starting 1-based position
----@param depth integer current array nesting depth
----@return boolean active
----@return integer depth
+--- Scan one line inside a TOML dependency array (tracks nested `[]`).
+---@param line string Source line
+---@param pos integer 1-based start position
+---@param depth integer Current array depth
+---@return boolean active True if still inside array
+---@return integer depth New depth
 local function scan_array_line(line, pos, depth)
-    local len = #line
-
-    while pos <= len do
-        local byte = str_byte(line, pos)
-
-        if byte == BYTE.HASH then
-            break
-        end
-
-        if byte == BYTE.DOUBLE_QUOTE or byte == BYTE.SINGLE_QUOTE then
-            local escape = byte == BYTE.DOUBLE_QUOTE and BYTE.BACKSLASH or nil
-            local _, next_pos = find_quote_end(line, pos, escape)
-
-            if not next_pos then
-                break
-            end
-
-            pos = next_pos
-
-        elseif byte == BYTE.OPEN_SQUARE then
-            depth = depth + 1
-            pos = pos + 1
-
-        elseif byte == BYTE.CLOSE_SQUARE then
-            depth = depth - 1
-
-            if depth == 0 then
-                return false, 0
-            end
-
-            pos = pos + 1
-
-        else
-            pos = pos + 1
-        end
-    end
-
-    return depth > 0, depth
+	local len = #line
+	while pos <= len do
+		local b = str_byte(line, pos)
+		if b == BYTE.HASH then
+			break
+		elseif b == BYTE.DOUBLE_QUOTE or b == BYTE.SINGLE_QUOTE then
+			local esc = b == BYTE.DOUBLE_QUOTE and BYTE.BACKSLASH or nil
+			local _, next_pos = find_quote_end(line, pos, esc)
+			if not next_pos then break end
+			pos = next_pos
+		elseif b == BYTE.OPEN_SQUARE then
+			depth = depth + 1
+			pos = pos + 1
+		elseif b == BYTE.CLOSE_SQUARE then
+			depth = depth - 1
+			if depth == 0 then return false, 0 end
+			pos = pos + 1
+		else
+			pos = pos + 1
+		end
+	end
+	return depth > 0, depth
 end
 
 ---@class url-open.parser.Pypi.DependencyState
----@field sections table<integer, string>
----@field arrays table<integer, true>
+---@field sections table<integer, string|nil>
+---@field arrays table<integer, true|nil>
 
---- Build the cached dependency-section and array state for one buffer.
----
---- Section and array membership are stored using 1-based line indices.
---- Array membership includes both opening and closing lines.
----@param bufnr integer
----@return url-open.parser.Pypi.DependencyState
+--- Build cached section/array membership for the buffer.
+---@param bufnr integer Buffer handle
+---@return url-open.parser.Pypi.DependencyState state
 local function build_dependency_state(bufnr)
-    local lines = api.nvim_buf_get_lines(bufnr, 0, -1, false)
-    local sections, arrays = {}, {}
+	local lines = api.nvim_buf_get_lines(bufnr, 0, -1, false)
+	local sections, arrays = {}, {}
+	local section
+	local in_array, depth = false, 0
 
-    local section
-    local array_active, array_depth = false, 0
+	for i = 1, #lines do
+		local line = lines[i]
+		if not in_array then
+			local found = str_match(line, SECTION_PATTERN)
+			if found then section = found end
+		end
+		sections[i] = section
 
-    for index = 1, #lines do
-        local line = lines[index]
+		if in_array then
+			arrays[i] = true
+			in_array, depth = scan_array_line(line, 1, depth)
+		else
+			local open = find_dependency_array_open(line)
+			if open then
+				arrays[i] = true
+				in_array, depth = scan_array_line(line, open + 1, 1)
+			end
+		end
+	end
 
-        if not array_active then
-            local found = str_match(line, SECTION_PATTERN)
-
-            if found then
-                section = found
-            end
-        end
-
-        sections[index] = section
-
-        if array_active then
-            arrays[index] = true
-            array_active, array_depth = scan_array_line(line, 1, array_depth)
-        else
-            local open = find_dependency_array_open(line)
-
-            if open then
-                arrays[index] = true
-                array_active, array_depth = scan_array_line(line, open + 1, 1)
-            end
-        end
-    end
-
-    return {
-        sections = sections,
-        arrays = arrays,
-    }
+	return { sections = sections, arrays = arrays }
 end
 
---- Retrieve cached dependency state.
----@param bufnr integer
----@return url-open.parser.Pypi.DependencyState
-local function dependency_state(bufnr)
-    return buffer_scan(bufnr, build_dependency_state)
-end
-
--- ============================================================================
--- Package extraction
--- ============================================================================
-
---- Extract a package name from a requirement string.
----@param value string
----@return integer|nil pos 1-based byte position
----@return string|nil name
+--- Extract package name from a requirement string.
+---@param value string Requirement value
+---@return integer|nil pos 1-based byte position in `value`
+---@return string|nil name Package name
 local function requirement_name(value)
-    local _, _, pos, name = str_find(value, REQ_PATTERN)
-
-    if not pos then
-        _, _, pos, name = str_find(value, REQ_END_PATTERN)
-    end
-
-    return pos, name
+	local _, _, pos, name = str_find(value, REQ_PATTERN)
+	if not pos then _, _, pos, name = str_find(value, REQ_END_PATTERN) end
+	return pos, name
 end
 
---- Extract a package assignment key.
----@param line string
----@return integer|nil pos 1-based byte position
----@return string|nil name
+--- Extract package key from a TOML/Pipfile assignment line.
+---@param line string Source line
+---@return integer|nil pos 1-based byte position in line
+---@return string|nil name Package name
 local function dependency_key(line)
-    local _, _, pos, name = str_find(line, KEY_PATTERN)
-
-    if not pos then
-        _, _, pos, name = str_find(line, QUOTED_KEY_PATTERN)
-    end
-
-    return pos, name
+	local _, _, pos, name = str_find(line, KEY_PATTERN)
+	if not pos then _, _, pos, name = str_find(line, QUOTED_KEY_PATTERN) end
+	return pos, name
 end
 
--- ============================================================================
--- Link creation
--- ============================================================================
-
----@param links url-open.Link[]
----@param count integer
----@param pos integer|nil 1-based byte position
----@param name string|nil
----@return integer count
-local function add_link(links, count, pos, name)
-    if not pos or not name or SKIP[str_lower(name)] then
-        return count
-    end
-
-    count = count + 1
-
-    local col_start = pos - 1
-
-    links[count] = {
-        col_start = col_start,
-        col_end = col_start + #name,
-        target = PYPI_URL .. name .. "/",
-        kind = "url",
-    }
-
-    return count
+--- Append a PyPI link when name is valid.
+---@param links url-open.Link[] Output list
+---@param pos integer|nil 1-based name start
+---@param name string|nil Package name
+local function add_link(links, pos, name)
+	if not pos or not name or SKIP_NAMES[str_lower(name)] then return end
+	local col_start = pos - 1
+	links[#links + 1] = { col_start = col_start, col_end = col_start + #name, target = PYPI_URL .. name .. "/", kind = "url" }
 end
 
---- Extract package declarations from a TOML dependency array.
----
---- Only quoted strings are considered. Comments and escaped quotes are
---- handled by the shared quoted-string scanner.
----@param line string
----@param links url-open.Link[]
----@param count integer
----@return integer count
-local function parse_dependency_array(line, links, count)
-    local index = 1
-    local len = #line
-
-    while index <= len do
-        local byte = str_byte(line, index)
-
-        if byte == BYTE.HASH then
-            break
-        end
-
-        if byte == BYTE.DOUBLE_QUOTE or byte == BYTE.SINGLE_QUOTE then
-            local escape = byte == BYTE.DOUBLE_QUOTE and BYTE.BACKSLASH or nil
-            local close, next_pos = find_quote_end(line, index, escape)
-
-            if not close then
-                break
-            end
-
-            local value = str_sub(line, index + 1, close - 1)
-            local pos, name = requirement_name(value)
-
-            if pos then
-                -- Convert the position inside the string to a line position.
-                count = add_link(links, count, index + pos, name)
-            end
-
-            index = next_pos
-        else
-            index = index + 1
-        end
-    end
-
-    return count
+--- Extract quoted requirement strings from a dependency-array line.
+---@param line string Source line
+---@param links url-open.Link[] Output list
+local function parse_dependency_array(line, links)
+	local i, len = 1, #line
+	while i <= len do
+		local b = str_byte(line, i)
+		if b == BYTE.HASH then
+			break
+		elseif b == BYTE.DOUBLE_QUOTE or b == BYTE.SINGLE_QUOTE then
+			local esc = b == BYTE.DOUBLE_QUOTE and BYTE.BACKSLASH or nil
+			local close, next_pos = find_quote_end(line, i, esc)
+			if not close then break end
+			local value = str_sub(line, i + 1, close - 1)
+			local pos, name = requirement_name(value)
+			if pos then add_link(links, i + pos, name) end
+			i = next_pos
+		else
+			i = i + 1
+		end
+	end
 end
-
--- ============================================================================
--- Parser
--- ============================================================================
 
 ---@type url-open.Parser
 return {
-    parse = function(_, line, bufnr, row)
-        local kind = file_kind(bufnr)
+	parse = function(_, line, bufnr, row)
+		local kind = file_kind(bufnr)
+		if not kind then return nil end
 
-        if not kind then
-            return nil
-        end
+		local links = {}
 
-        local links, count = {}, 0
+		if kind == "requirements" then
+			local pos, name = requirement_name(line)
+			add_link(links, pos, name)
+		else
+			local state = buffer_scan(bufnr, build_dependency_state)
+			local row_index = row + 1
 
-        if kind == "requirements" then
-            local pos, name = requirement_name(line)
-            count = add_link(links, count, pos, name)
+			if is_dependency_section(state.sections[row_index]) then
+				local pos, name = dependency_key(line)
+				add_link(links, pos, name)
+			end
+			if kind == "toml" and state.arrays[row_index] then
+				parse_dependency_array(line, links)
+			end
+		end
 
-        else
-            local state = dependency_state(bufnr)
-            local row_index = row + 1
-
-            if dependency_section(state.sections[row_index]) then
-                local pos, name = dependency_key(line)
-                count = add_link(links, count, pos, name)
-            end
-
-            if kind == "toml" and state.arrays[row_index] then
-                count = parse_dependency_array(line, links, count)
-            end
-        end
-
-        return count > 0 and links or nil
-    end,
+		return links[1] and links or nil
+	end,
 }

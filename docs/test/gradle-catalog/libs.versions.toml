@@ -1,13 +1,27 @@
-# INVALID / IGNORED CASES: version declarations are not library coordinates.
+# Gradle version catalog fixture
+# VALID = dependency/plugin entries that should open a repo URL.
+# INVALID = versions/metadata/non-catalog sections.
+
 [versions]
-guava = "33.2.1-jre"
+guava = "33.2.1-jre" # INVALID: version value, not an artifact coordinate
 kotlin = "2.0.0"
 
-# VALID CASES
 [libraries]
+# VALID: module + version.ref
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
+# VALID: module + literal version
 direct = { module = "org.apache.commons:commons-lang3", version = "3.15.0" }
+# VALID: group + name form (both group and name are link targets)
+junit = { group = "org.junit.jupiter", name = "junit-jupiter", version = "5.10.3" }
+# INVALID: missing module/group+name
+bad = { version = "1.0.0" }
 
 [plugins]
+# VALID: Google Maven plugin marker
 android = { id = "com.android.application", version = "8.5.0" }
+# VALID: Maven Central plugin marker
 kotlin = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+
+[bundles]
+# INVALID: bundle refs, not coordinates
+all = ["guava", "direct"]

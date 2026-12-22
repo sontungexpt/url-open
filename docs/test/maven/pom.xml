@@ -3,17 +3,37 @@
   <groupId>com.example</groupId>
   <artifactId>url-open-fixture</artifactId>
   <version>1.0.0</version>
-  <!-- INVALID / IGNORED CASE: this is not a dependency coordinate. -->
+
+  <!-- INVALID: top-level project metadata (not inside dependency/plugin/parent block) -->
   <description>Non-coordinate XML text</description>
-  <!-- VALID CASES -->
+
   <dependencies>
+    <!-- VALID: normal dependency -->
     <dependency>
       <groupId>org.apache.commons</groupId>
       <artifactId>commons-lang3</artifactId>
+      <version>3.15.0</version>
     </dependency>
+
+    <!-- VALID: another dependency -->
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+
+    <!-- INVALID: dependency boundary resets context, so orphan artifact has no groupId -->
+    <dependency>
+      <groupId>com.old.group</groupId>
+    </dependency>
+    <dependency>
+      <artifactId>orphan-artifact</artifactId>
+    </dependency>
+
+    <!-- INVALID: placeholder/property groupId is not a literal Maven coordinate -->
+    <dependency>
+      <groupId>${project.groupId}</groupId>
+      <artifactId>property-artifact</artifactId>
     </dependency>
   </dependencies>
 </project>

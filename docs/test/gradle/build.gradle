@@ -1,9 +1,10 @@
-// VALID CASES
+// VALID: quoted group:artifact:version coordinates
 dependencies {
     implementation "com.google.guava:guava:33.2.1-jre"
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.3'
-    implementation "com.android.tools.build:gradle:8.5.0"
+    implementation "com.android.tools.build:gradle:8.5.0" // Google Maven group
 }
 
-// INVALID / IGNORED CASE
+// INVALID / IGNORED: not a Maven coordinate
 def label = "not a coordinate"
+def notCoordinate = "just-two:parts"

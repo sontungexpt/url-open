@@ -10,7 +10,7 @@
 ---   artifact(group, artifact) -> string
 ---   plugin(plugin_id) -> string
 ---
---- @module 'url-open.parsers.jvm.shared.dependency_url'
+--- @module 'url-open.parsers.jvm.shared.repo_url'
 
 local str_find = string.find
 
@@ -21,10 +21,10 @@ local GRADLE_PLUGIN_SUFFIX = ".gradle.plugin"
 
 local M = {}
 
---- Whether a group is published in Google Maven.
----@param group string
----@return boolean
-local function google_maven_group(group)
+--- Whether a Maven group/plugin namespace is hosted on Google Maven.
+---@param group string Maven group or plugin id
+---@return boolean ok
+local function is_google_maven_group(group)
 	return str_find(group, "^androidx%.") ~= nil
 		or str_find(group, "^com%.android%.") ~= nil
 		or str_find(group, "^com%.google%.android%.") ~= nil
@@ -35,31 +35,27 @@ local function google_maven_group(group)
 end
 
 --- Build the repository URL for a Maven artifact.
----@param group string
----@param artifact string
----@return string
+---@param group string Maven group id
+---@param artifact string Maven artifact id
+---@return string url
 function M.artifact(group, artifact)
-	if google_maven_group(group) then
+	if is_google_maven_group(group) then
 		return GOOGLE_MAVEN_URL .. group .. ":" .. artifact
 	end
-
 	if str_find(group, "^com%.gitee%.") then
 		return JITPACK_URL .. group .. "/" .. artifact
 	end
-
 	return MAVEN_URL .. group .. "/" .. artifact
 end
 
 --- Build the repository URL for a Gradle plugin marker artifact.
----@param plugin_id string
----@return string
+---@param plugin_id string Gradle plugin id
+---@return string url
 function M.plugin(plugin_id)
 	local marker = plugin_id .. GRADLE_PLUGIN_SUFFIX
-
-	if google_maven_group(plugin_id) then
+	if is_google_maven_group(plugin_id) then
 		return GOOGLE_MAVEN_URL .. plugin_id .. ":" .. marker
 	end
-
 	return MAVEN_URL .. plugin_id .. "/" .. marker
 end
 

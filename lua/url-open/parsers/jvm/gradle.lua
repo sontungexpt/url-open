@@ -15,27 +15,22 @@
 ---
 --- @module 'url-open.parsers.jvm.gradle'
 
-local dependency_url = require("url-open.parsers.jvm.shared.dependency_url")
+local type = type
+local repo_url = require("url-open.parsers.jvm.shared.repo_url")
 
-local COORD_PATTERN =
-	"([\"'])([%w][%w%.%-_]*):([%w][%w%.%-_]*):[%w%.%-_+]+%1"
-
---- @type url-open.Parser
+---@type url-open.Parser
 return {
-	pattern = COORD_PATTERN,
+    -- Captures: 1=quote, 2=group, 3=artifact (version matched but not captured)
+	pattern = "([\"'])([%w][%w%.%-_]*):([%w][%w%.%-_]*):[%w%.%-_+]+%1",
 
 	resolve = function(_, match)
-		local group = match.captures[2]
-		---@cast group string
-
-		local artifact = match.captures[3]
-		---@cast artifact string
+		local group, artifact = match.captures[2], match.captures[3]
+		if type(group) ~= "string" or type(artifact) ~= "string" then return nil end
 
 		return {
-			col_start = match.col_start + 1,
-			col_end = match.col_end - 1,
-			target = dependency_url.artifact(group, artifact),
-			kind = "url",
+			col_start = match.col_start + 1, -- skip quote
+			col_end = match.col_end - 1,     -- skip quote
+			target = repo_url.artifact(group, artifact),
 		}
 	end,
 }

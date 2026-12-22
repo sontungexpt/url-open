@@ -1,5 +1,17 @@
 {
-  "_comment_invalid": "top-level metadata fields are not package declarations",
+  "_note": "Which entries should be detected as Packagist links:",
+  "_VALID": [
+    "require.laravel/framework",
+    "require.guzzlehttp/guzzle",
+    "require-dev.phpunit/phpunit"
+  ],
+  "_INVALID": [
+    "name (top-level metadata, not a dependency section)",
+    "description (top-level metadata)",
+    "require.php (platform package)",
+    "require.ext-json (platform extension)"
+  ],
+
   "name": "acme/fixture",
   "description": "fixture metadata",
   "require": {
