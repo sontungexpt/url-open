@@ -323,12 +323,6 @@ end
 
 ---@type url-open.Parser
 return {
-	--- Parse one line and return crate link(s) if found.
-	---@param _ url-open.ParserSpec
-	---@param line string
-	---@param bufnr integer
-	---@param row integer 0-based row index
-	---@return url-open.Link[]|nil
 	parse = function(_, line, bufnr, row)
 		-- Case 1: table header like `[dependencies.serde]`
 		local keys, content_start, is_array, starts = parse_table_header(line)

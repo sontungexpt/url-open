@@ -1,6 +1,9 @@
 {
   "name": "fixture-project-invalid-root-field",
   "version": "0.0.0-invalid-root-field",
+  "scripts": {
+    "react": "echo not-a-dependency"
+  },
   "dependencies": {
     "@scope/package": "^1.2.3",
     "react": "^18.0.0"
@@ -15,6 +18,9 @@
     "fsevents": "^2.3.0"
   },
   "overrides": {
-    "nested-package": "1.0.0"
+    "nested-package": "1.0.0",
+    "parent-package": {
+      "child-package": "2.0.0"
+    }
   }
 }

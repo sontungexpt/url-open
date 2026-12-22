@@ -21,6 +21,7 @@
 --- @module 'url-open.parsers.npm'
 
 local api = vim.api
+
 local str_byte, str_sub = string.byte, string.sub
 local str_find, str_match = string.find, string.match
 
@@ -29,9 +30,8 @@ local buffer_scan = shared.create_buffer_scan()
 local is_ascii_space = shared.is_ascii_space
 local skip_space = shared.skip_space
 
-local NPM_URL = "https://www.npmjs.com/package/"
-
 local BYTE = shared.BYTE
+local NPM_URL = "https://www.npmjs.com/package/"
 
 local DEPENDENCY_SECTIONS = {
 	dependencies = true,
@@ -41,51 +41,26 @@ local DEPENDENCY_SECTIONS = {
 	overrides = true,
 }
 
-local PACKAGE_PATTERN = "^[%w@%-%._/]+$"
-
---- Whether a JSON property name is a plausible npm package name.
+--- Basic npm package-name validation (enough to avoid obvious false positives).
 ---@param name string
 ---@return boolean
 local function is_package_name(name)
-	return name ~= "."
-		and name ~= ".."
-		and str_match(name, PACKAGE_PATTERN) ~= nil
+	if name == "." or name == ".." then return false end
+	-- Scoped: @scope/name | Unscoped: name
+	if str_byte(name, 1) == BYTE.AT then
+		return str_match(name, "^@[%w%-%._]+/[%w%-%._]+$") ~= nil
+	end
+	return str_match(name, "^[%w%-%._]+$") ~= nil
 end
 
---- Build an index of package links by zero-based row.
----
---- Only direct properties inside dependency sections are indexed.
---- Nested package properties inside `overrides` are also supported.
+--- Build row -> links index for dependency keys in the buffer.
 ---@param bufnr integer
 ---@return table<integer, url-open.Link[]>
 local function build_dependency_links(bufnr)
 	local lines = api.nvim_buf_get_lines(bufnr, 0, -1, false)
 	local links_by_row = {}
-
 	local depth = 0
-	local section
-	local section_depth
-	local pending_section
-
-	---@param row integer
-	---@param col_start integer
-	---@param col_end integer
-	---@param name string
-	local function add(row, col_start, col_end, name)
-		local links = links_by_row[row]
-
-		if not links then
-			links = {}
-			links_by_row[row] = links
-		end
-
-		links[#links + 1] = {
-			col_start = col_start,
-			col_end = col_end,
-			target = NPM_URL .. name,
-			kind = "url",
-		}
-	end
+	local section, section_depth, pending_section
 
 	for row = 0, #lines - 1 do
 		local line = lines[row + 1]
@@ -93,77 +68,56 @@ local function build_dependency_links(bufnr)
 		local pos = 1
 
 		while pos <= len do
-			local byte = str_byte(line, pos)
+			local b = str_byte(line, pos)
 
-			-- A dependency section can start after its root-level key and
-			-- colon, including when the opening brace is on the next line.
 			if pending_section then
-				if is_ascii_space(byte) or byte == BYTE.COLON then
-					pos = pos + 1
-
-				elseif byte == BYTE.OPEN_BRACE then
+				-- After `"dependencies":` wait for its `{` (may be on next line).
+				if b == BYTE.OPEN_BRACE then
 					depth = depth + 1
-					section = pending_section
-					section_depth = depth
-					pending_section = nil
-					pos = pos + 1
-
-				else
+					section, section_depth, pending_section = pending_section, depth, nil
+				elseif not (is_ascii_space(b) or b == BYTE.COLON) then
 					pending_section = nil
 				end
+				pos = pos + 1
 
-			elseif byte == BYTE.DOUBLE_QUOTE then
+			elseif b == BYTE.DOUBLE_QUOTE then
 				local close, next_pos = shared.find_quote_end(line, pos, BYTE.BACKSLASH)
 				if not close then break end
+				--- @cast next_pos integer
 
-				-- Only JSON strings followed by a colon are property keys.
 				local colon_pos = skip_space(line, next_pos)
-
-			if str_byte(line, colon_pos) == BYTE.COLON then
+				if str_byte(line, colon_pos) == BYTE.COLON then
 					local name = str_sub(line, pos + 1, close - 1)
 
-					if depth == 1 then
-						-- Only dependency sections at the root JSON object.
-						if DEPENDENCY_SECTIONS[name] then
-							local value_pos = skip_space(line, colon_pos + 1)
-
-							-- Set immediately when possible. Otherwise the
-							-- opening brace may follow on the next line.
-							if str_byte(line, value_pos) == BYTE.OPEN_BRACE then
-								pending_section = name
-							elseif value_pos > len then
-								pending_section = name
-							end
+					if depth == 1 and DEPENDENCY_SECTIONS[name] then
+						local value_pos = skip_space(line, colon_pos + 1)
+						local vb = str_byte(line, value_pos)
+						if vb == BYTE.OPEN_BRACE or value_pos > len then
+							pending_section = name
 						end
-
-					elseif section and (
-						depth == section_depth
-						or (section == "overrides" and depth > section_depth)
-					) then
-						-- The package name is the property key, not its version.
-						if is_package_name(name) then
-							add(row, pos, close - 1, name)
-						end
+					elseif section
+						and (depth == section_depth or (section == "overrides" and depth > section_depth))
+						and is_package_name(name)
+					then
+						local row_links = links_by_row[row] or {}
+						links_by_row[row] = row_links
+						row_links[#row_links + 1] = {
+							col_start = pos,
+							col_end = close - 1,
+							target = NPM_URL .. name,
+							kind = "url",
+						}
 					end
 				end
-
 				pos = next_pos
 
-			elseif byte == BYTE.OPEN_BRACE then
+			elseif b == BYTE.OPEN_BRACE or b == BYTE.OPEN_SQUARE then
 				depth = depth + 1
 				pos = pos + 1
 
-			elseif byte == BYTE.CLOSE_BRACE then
-				-- Leaving the dependency object ends its context.
-				if section and depth == section_depth then
-					section = nil
-					section_depth = nil
-				end
-
-				if depth > 0 then
-					depth = depth - 1
-				end
-
+			elseif b == BYTE.CLOSE_BRACE or b == BYTE.CLOSE_SQUARE then
+				if section and depth == section_depth then section, section_depth = nil, nil end
+				if depth > 0 then depth = depth - 1 end
 				pos = pos + 1
 
 			else
@@ -175,16 +129,11 @@ local function build_dependency_links(bufnr)
 	return links_by_row
 end
 
---- Scan once per buffer revision and return links for the requested row.
 ---@type url-open.Parser
 return {
 	parse = function(_, line, bufnr, row)
-		-- A package property must contain both a quoted key and a colon.
-		-- Avoid checking changedtick or building the index on unrelated rows.
-		if not str_find(line, '"%s*:') then
-			return nil
-		end
-
+		-- Fast gate: dependency entries look like `"name": ...`
+		if not str_find(line, '"%s*:') then return nil end
 		return buffer_scan(bufnr, build_dependency_links)[row]
 	end,
 }
