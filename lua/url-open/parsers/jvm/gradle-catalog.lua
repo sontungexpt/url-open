@@ -1,10 +1,29 @@
---- Java and Kotlin dependencies in Gradle version catalogs.
+--- Gradle version catalog parser: finds dependencies/plugins in `libs.versions.toml`.
+---
+--- Supported formats (examples):
+---   [libraries]
+---   guava = "com.google.guava:guava:33.0.0-jre"
+---   junit = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
+---   kotlin = { group = "org.jetbrains.kotlin", name = "kotlin-stdlib", version = "2.0.0" }
+---
+---   [plugins]
+---   kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+---
+--- Behavior:
+---   - Parses TOML catalog entries in `[libraries]` and `[plugins]` sections.
+---   - Supports short coordinates and module/group+name forms (including multiline strings).
+---   - Maps artifacts/plugins to Maven Central / Google Maven / JitPack URLs.
+---
+--- API:
+---   parse(parser, line, bufnr, row) -> url-open.Link[]|nil
+---
+--- @module 'url-open.parsers.jvm.gradle-catalog'
 
 local api = vim.api
 local str_byte, str_sub = string.byte, string.sub
 local str_find, str_match = string.find, string.match
 
-local shared = require("url-open.parsers.shared.util")
+local shared = require("url-open.parsers.shared")
 local buffer_scan = shared.create_buffer_scan()
 local is_ascii_identifier_byte = shared.is_ascii_identifier_byte
 local is_horizontal_space = shared.is_horizontal_space

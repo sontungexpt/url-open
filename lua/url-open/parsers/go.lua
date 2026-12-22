@@ -1,21 +1,29 @@
---- Go module paths in go.mod require directives.
+--- Go module parser: finds module paths in `go.mod` require directives.
 ---
---- Recognizes:
----   * Single declarations: `require example.com/module v1.2.3`
----   * Dependency blocks: `require (...)`
----   * Indirect dependencies: `example.com/module v1.2.3 // indirect`
----   * Pseudo-versions and `+incompatible` versions.
+--- Supported formats (examples):
+---   require github.com/gin-gonic/gin v1.10.0
 ---
---- Only dependencies inside `require` directives are recognized.
---- Replace, exclude, retract, and other directives are ignored.
+---   require (
+---     github.com/gin-gonic/gin v1.10.0
+---     golang.org/x/text v0.21.0 // indirect
+---   )
 ---
---- Dependency-section membership is cached per buffer changedtick.
+--- Behavior:
+---   - Matches module paths only inside `require` directives/blocks.
+---   - Supports indirect/pseudo-version/+incompatible entries.
+---   - Ignores replace/exclude/retract and other directives.
+---   - Uses per-buffer cached require-block ranges (by changedtick).
+---
+--- API:
+---   parse(parser, line, bufnr, row) -> url-open.Link[]|nil
+---
+--- @module 'url-open.parsers.go'
 
 local api = vim.api
 
 local str_byte, str_find = string.byte, string.find
 
-local shared = require("url-open.parsers.shared.util")
+local shared = require("url-open.parsers.shared")
 local buffer_scan = shared.create_buffer_scan()
 local is_ascii_space = shared.is_ascii_space
 

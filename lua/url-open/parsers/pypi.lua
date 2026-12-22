@@ -1,77 +1,41 @@
---- Python package names in requirements files, pyproject.toml, and Pipfile.
+--- PyPI parser: finds Python package names in dependency files.
 ---
---- 1. Requirements files:
----    Recognizes `.txt` files whose filename contains `requirements`
----    (case-insensitive).
+--- Supported files / formats (examples):
+---   1. requirements*.txt
+---      requests
+---      requests>=2.31
+---      requests[security]>=2.31
+---      requests==2.31; python_version >= "3.10"
+---      requests @ https://example.com/requests.whl
 ---
----    Supported declarations:
----      * `requests`
----      * `requests>=2.31`
----      * `requests==2.31`
----      * `requests~=2.31`
----      * `requests!=2.31`
----      * `requests<=2.31`
----      * `requests<2.31`
----      * `requests[security]>=2.31`
----      * `requests>=2.31; python_version >= "3.10"`
----      * `requests @ https://example.com/requests.whl`
+---   2. pyproject.toml
+---      [project]
+---      dependencies = ["requests>=2.31", "flask>=3.0"]
 ---
----    Leading whitespace is supported. Each requirement must be declared
----    on a single line.
+---      [tool.poetry.dependencies]
+---      requests = "^2.31"
 ---
---- 2. pyproject.toml:
----    Recognizes dependency declarations in:
+---      [tool.poetry.group.dev.dependencies]
+---      pytest = "^8.0"
 ---
----      * PEP 621 dependency arrays:
----        [project]
----        dependencies = ["requests>=2.31", "flask>=3.0"]
+---   3. Pipfile
+---      [packages]
+---      requests = "*"
+---      "some-package" = { version = ">=1.0" }
 ---
----      * Poetry dependency tables:
----        [tool.poetry.dependencies]
----        requests = "^2.31"
----        flask = ">=3.0"
+---      [dev-packages]
+---      pytest = "*"
 ---
----      * Poetry development dependency tables:
----        [tool.poetry.group.dev.dependencies]
----        pytest = "^8.0"
+--- Behavior:
+---   - Detects package names (not versions/extras/markers).
+---   - Supports multiline dependency arrays in pyproject.toml.
+---   - Skips Python itself (`python`, `python_version`) and dynamic/non-name entries.
+---   - Returns PyPI project URLs.
 ---
----      * Other dependency sections whose table name contains
----        `dependencies`.
+--- API:
+---   parse(parser, line, bufnr, row) -> url-open.Link[]|nil
 ---
----      * Multiline `dependencies = [...]` arrays.
----
----    Dependency arrays support quoted requirement strings, nested brackets,
----    comments, and escaped quotes.
----
---- 3. Pipfile:
----    Recognizes package declarations in:
----
----      * [packages]
----      * [dev-packages]
----
----    Both bare and quoted package keys are supported:
----      * `requests = "*"`
----      * `flask = ">=3.0"`
----      * `"some-package" = "*"`
----
---- Package-name recognition:
----    * Names start with an alphanumeric character.
----    * Remaining characters may contain letters, digits, `.`, `-`, `_`.
----    * Version specifiers, extras, markers, and direct-reference suffixes
----      are excluded from the generated PyPI link.
----    * `python` and `python_version` are excluded case-insensitively.
----
---- Limitations:
----    * Dynamic package names are not resolved.
----    * Editable installs and VCS declarations without a package name
----      are not recognized.
----    * Requirements-file continuation lines are not supported.
----    * TOML multiline strings and complete TOML syntax are not parsed.
----    * Dependency arrays are recognized by their `dependencies = [` key.
----
---- Links point to `https://pypi.org/project/<package>/`.
----
---- All positions use 0-based byte offsets with an exclusive ending column.
+--- @module 'url-open.parsers.pypi'
 
 local api = vim.api
 
@@ -79,7 +43,7 @@ local str_byte, str_find, str_match, str_sub =
     string.byte, string.find, string.match, string.sub
 local str_lower = string.lower
 
-local shared = require("url-open.parsers.shared.util")
+local shared = require("url-open.parsers.shared")
 local find_quote_end = shared.find_quote_end
 local skip_space = shared.skip_space
 local buffer_scan = shared.create_buffer_scan()

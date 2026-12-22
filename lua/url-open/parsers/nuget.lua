@@ -1,4 +1,20 @@
---- NuGet package references in MSBuild projects and packages.config.
+--- NuGet parser: finds package references in MSBuild/XML project files.
+---
+--- Supported formats (examples):
+---   <PackageReference Include="Newtonsoft.Json" Version="..." />
+---   <PackageVersion Include="Newtonsoft.Json" Version="..." />
+---   <PackageReference Update="Newtonsoft.Json" />
+---   <package id="Newtonsoft.Json" version="..." />
+---
+--- Behavior:
+---   - Matches package IDs in PackageReference/PackageVersion/packages.config entries.
+---   - Returns the NuGet package URL.
+---
+--- API:
+---   pattern = { ... }
+---   resolve(parser, match) -> url-open.Link|nil
+---
+--- @module 'url-open.parsers.nuget'
 
 local NUGET_URL = "https://www.nuget.org/packages/"
 

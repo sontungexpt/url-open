@@ -1,15 +1,22 @@
---- Ruby gem declarations in Gemfile / gems.rb.
+--- Gemfile parser: finds Ruby gem declarations.
 ---
---- Recognizes:
----   * `gem 'rails'`
----   * `gem "rails", "~> 8.0"`
----   * `gem("rails")`
----   * `gem ("rails", require: false)`
----   * Indented declarations inside group/source blocks.
+--- Supported formats (examples):
+---   gem "rails"
+---   gem 'rails', '~> 8.0'
+---   gem("rails")
+---   gem ("rails", require: false)
+---   # indented inside group/source blocks is also supported
 ---
---- Gem names allow ASCII letters, digits, periods, hyphens and underscores.
---- At least one ASCII letter is required.
---- Dynamic names, interpolated strings, and multiline declarations are skipped.
+--- Behavior:
+---   - Matches gem names with letters/digits/`.`/`-`/`_` (must contain at least one letter).
+---   - Skips dynamic/interpolated or multiline declarations.
+---   - Returns a RubyGems package URL.
+---
+--- API:
+---   pattern = { ... }
+---   resolve(parser, match) -> url-open.Link|nil
+---
+--- @module 'url-open.parsers.rubygems'
 
 local GEM_URL = "https://rubygems.org/gems/"
 

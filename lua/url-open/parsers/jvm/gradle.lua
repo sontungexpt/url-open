@@ -1,4 +1,19 @@
---- Java and Kotlin dependencies in Gradle Groovy and Kotlin DSL files.
+--- Gradle parser: finds Java/Kotlin Maven coordinates in Gradle files.
+---
+--- Supported formats (examples):
+---   implementation("com.google.guava:guava:33.0.0-jre")
+---   implementation 'com.google.guava:guava:33.0.0-jre'
+---   testImplementation("org.junit.jupiter:junit-jupiter:5.10.0")
+---
+--- Behavior:
+---   - Matches quoted `group:artifact:version` coordinates.
+---   - Maps the coordinate to a repository URL (Maven Central / Google Maven / JitPack).
+---
+--- API:
+---   pattern = ...
+---   resolve(parser, match) -> url-open.Link|nil
+---
+--- @module 'url-open.parsers.jvm.gradle'
 
 local dependency_url = require("url-open.parsers.jvm.shared.dependency_url")
 

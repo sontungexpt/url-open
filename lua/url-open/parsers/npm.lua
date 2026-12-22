@@ -1,10 +1,30 @@
---- npm package names in package.json dependency sections.
+--- npm parser: finds package names in `package.json` dependency sections.
+---
+--- Supported formats (examples):
+---   "dependencies": {
+---     "react": "^18.0.0",
+---     "@types/node": "^20.0.0"
+---   }
+---   "devDependencies": { "vitest": "^2.0.0" }
+---   "peerDependencies": { "react-dom": "^18.0.0" }
+---   "optionalDependencies": { "fsevents": "^2.3.3" }
+---   "overrides": { "lodash": "4.17.21" }
+---
+--- Behavior:
+---   - Scans only dependency-related sections (including nested `overrides`).
+---   - Uses the JSON property key as the package name.
+---   - Returns npm package URLs.
+---
+--- API:
+---   parse(parser, line, bufnr, row) -> url-open.Link[]|nil
+---
+--- @module 'url-open.parsers.npm'
 
 local api = vim.api
 local str_byte, str_sub = string.byte, string.sub
 local str_find, str_match = string.find, string.match
 
-local shared = require("url-open.parsers.shared.util")
+local shared = require("url-open.parsers.shared")
 local buffer_scan = shared.create_buffer_scan()
 local is_ascii_space = shared.is_ascii_space
 local skip_space = shared.skip_space

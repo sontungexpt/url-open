@@ -1,49 +1,54 @@
---- Detect filesystem paths in any buffer.
+--- Path parser: finds filesystem paths in any buffer.
 ---
---- Supported path forms:
+--- What this file does:
+---   - Scans text for path-like tokens and returns link candidates.
+---   - It does NOT check file existence during normal scan (except overlap verification).
+---   - Opening/safety decisions are handled by the opener/core.
 ---
----   1. Home-directory paths:   `~/file.lua`, `~/projects/`, `~user/file.lua`,
----      `~user/projects/`, `~user/` (existing sibling home directory)
----   2. Absolute paths:         `/etc/hosts`, `/usr/local/bin/`
----   3. Explicit relative:      `./file.lua`, `../projects/file.lua`, `../..`
----      (no file extension required)
----   4. Implicit relative:      `src/main.lua`, `src/.gitignore`, `src/Makefile`,
----      `project/src/module/`. Files need a recognizable name or extension;
----      directories need a trailing separator and two non-empty components.
----   5. Environment variables:  `$HOME/f.lua`, `${HOME}/f.lua`, `$ROOT/src/`
----      (must be defined and followed by a separator).
----   6. Windows paths:          `C:\Users\u\f.lua`, `C:/Users/u/f.lua`,
----      `\Windows\System32`, `/Windows/System32`, `\\server\share\f.lua`,
----      `\\server\share`, `%USERPROFILE%\f.lua`. Volume-rooted paths inherit the
----      buffer's drive or share. Drive-relative `C:file.lua` is unsupported.
----   7. Quoted paths:           `"a b/file.lua"`, `'a b/file.lua'`,
----      `` `a b/file.lua` ``, `"relative dir/sub dir/"`. Quoting permits spaces;
----      candidates still go through classification and command-text checks.
----   8. HTML/XML resource attributes: src, href, poster, data, action,
----      formaction, cite, background, longdesc, manifest, xlink:href. Quoted or
----      unquoted values inside single-line start tags; query/fragment excluded.
+--- Supported formats (examples):
+---   1. Home paths:
+---      ~/file.lua
+---      ~/projects/
+---      ~user/file.lua
 ---
---- Rejected: URI schemes and SCP references (URL parser's job), host-like heads,
---- MIME types, dates (`2026/12/02`), globs (`* ? [] {} ^ |`), double-separator
---- roots (except UNC), unquoted paths containing spaces, quoted command text.
+---   2. Absolute paths:
+---      /etc/hosts
+---      /usr/local/bin/
 ---
---- Resolution: `~` uses `uv.os_homedir()`; `~user` is the current user or an
---- existing sibling home; env vars are expanded explicitly (undefined or empty
---- invalidates the candidate); relative paths use the buffer's directory (or the
---- cwd for unnamed, non-file and URI-named buffers). Results are absolute and
---- lexically normalized (symlinks are not resolved). No existence checks while
---- scanning; `verify_on_conflict` checks existence when candidates overlap.
+---   3. Relative paths:
+---      ./file.lua
+---      ../projects/file.lua
+---      src/main.lua
+---      src/.gitignore
 ---
---- All positions are 0-based byte offsets with an exclusive end column.
+---   4. Env-var paths:
+---      $HOME/.config/nvim/init.lua
+---      ${XDG_CONFIG_HOME}/nvim
+---      %USERPROFILE%\Documents
 ---
---- Pipeline (one pass per stage, each gated by a cheap test on the line):
----   1. markup    `<...>` tags: attribute values are scanned right away, then
----                the whole tag is blanked out of the line.
----   2. quoted    quoted strings containing spaces are scanned, then blanked.
----   3. tokens    what is left is split on delimiters; only tokens that contain
----                a separator are ever looked at.
---- Blanking (replacing a range with spaces) keeps every column intact and means
---- stages 2 and 3 never need to know about earlier stages.
+---   5. Windows paths:
+---      C:\Users\name\file.txt
+---      C:/Users/name/file.txt
+---      \\server\share\file.txt
+---
+---   6. Quoted paths (spaces allowed inside quotes):
+---      "a b/file.lua"
+---      'a b/file.lua'
+---
+---   7. HTML/XML attribute paths (single-line tags):
+---      <img src="./logo.png">
+---      <a href="../index.html">
+---
+--- Notes:
+---   - Skips URLs/schemes, globs, command-like quoted text, and ambiguous tokens.
+---   - Relative paths are resolved from the buffer directory (or cwd for unnamed buffers).
+---   - Paths are normalized (no symlink resolution).
+---
+--- API:
+---   parse(parser, line, bufnr, row) -> url-open.Link[]|nil
+---   verify_on_conflict(parser, bufnr, link) -> boolean
+---
+--- @module 'url-open.parsers.path'
 
 local uv = vim.uv or vim.loop
 local fs, api = vim.fs, vim.api
@@ -56,7 +61,7 @@ local fs_access, fs_stat = uv.fs_access, uv.fs_stat
 local fs_abspath, fs_normalize = fs.abspath, fs.normalize
 local os_getenv = uv.os_getenv
 
-local shared = require("url-open.parsers.shared.util")
+local shared = require("url-open.parsers.shared")
 local BYTE = shared.BYTE
 local MIME_TYPES = shared.MIME_TYPES
 local trim_trailing_punctuation = shared.trim_trailing_punctuation

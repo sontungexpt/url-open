@@ -1,32 +1,36 @@
---- Cargo dependency names in Cargo.toml.
+--- Cargo parser: finds crate dependency names in `Cargo.toml`.
 ---
---- Recognizes dependencies declared directly in:
----   * [dependencies]
----   * [dev-dependencies]
----   * [build-dependencies]
----   * [workspace.dependencies]
----   * [target.'cfg(...)'.dependencies]
----   * [target.<triple>.dependencies]
+--- Supported formats (examples):
+---   [dependencies]
+---   serde = "1"
+---   serde_json = { version = "1" }
+---   my-crate.workspace = true
 ---
---- Also recognizes detailed dependency tables:
----   * [dependencies.crate]
----   * [dev-dependencies.crate]
----   * [build-dependencies.crate]
----   * [workspace.dependencies.crate]
----   * [target.'cfg(...)'.dependencies.crate]
+---   [dev-dependencies]
+---   tokio = { version = "1", features = ["full"] }
 ---
---- Bare, quoted, and dotted TOML dependency keys are supported.
---- Workspace inheritance keys such as `crate.workspace = true` are supported.
+---   [target.'cfg(unix)'.dependencies]
+---   nix = "0.28"
 ---
---- Dependency aliases using `package = "..."` are not resolved to their
---- original package names; the declared dependency key is used instead.
+---   [dependencies.serde]
+---   version = "1"
 ---
---- Only crate names matching the basic ASCII naming constraints are recognized.
+--- Behavior:
+---   - Recognizes dependency keys in dependencies/dev-dependencies/build-dependencies,
+---     workspace.dependencies, and target.*.dependencies sections (including table forms).
+---   - Supports bare, quoted, and dotted TOML keys.
+---   - Uses the declared key name (does not resolve `package = "..."` aliases).
+---   - Returns crates.io URLs.
+---
+--- API:
+---   parse(parser, line, bufnr, row) -> url-open.Link[]|nil
+---
+--- @module 'url-open.parsers.cargo'
 
 local api = vim.api
 local str_byte, str_sub = string.byte, string.sub
 
-local shared = require("url-open.parsers.shared.util")
+local shared = require("url-open.parsers.shared")
 local BYTE = shared.BYTE
 
 local is_ascii_alpha = shared.is_ascii_alpha

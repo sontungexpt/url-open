@@ -1,3 +1,17 @@
+--- JVM dependency URL helpers (shared by Maven/Gradle parsers).
+---
+--- Supported outputs:
+---   - Maven Central artifact URL
+---   - Google Maven artifact URL (for Android/Google groups)
+---   - JitPack URL (for com.gitee.* groups)
+---   - Gradle plugin marker URL
+---
+--- API:
+---   artifact(group, artifact) -> string
+---   plugin(plugin_id) -> string
+---
+--- @module 'url-open.parsers.jvm.shared.dependency_url'
+
 local str_find = string.find
 
 local MAVEN_URL = "https://central.sonatype.com/artifact/"

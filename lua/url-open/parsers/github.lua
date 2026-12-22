@@ -1,40 +1,22 @@
---- Detect quoted GitHub `owner/repository` references in any buffer.
+--- GitHub shorthand parser: finds quoted `owner/repo` references.
 ---
---- Recognizes matching single-quoted or double-quoted strings containing
---- exactly one owner and one repository component.
+--- Supported formats (examples):
+---   Plug 'owner/repository'
+---   use "owner/repository"
+---   { 'owner/repository' }
+---   "owner/repository.git"
 ---
---- Common contexts (examples, not an exhaustive list):
----   * Vim-Plug specifications:
----     `Plug 'owner/repository'`
----   * Packer specifications:
----     `use 'owner/repository'`
----   * lazy.nvim specifications:
----     `{ 'owner/repository' }`
----   * Other plugin-manager specifications using the same shorthand.
----   * GitHub references in ordinary strings, tables, lists, and configuration
----     files, regardless of the surrounding command or syntax.
+--- Behavior:
+---   - Matches quoted `owner/repository` (single or double quotes, same quote on both sides).
+---   - Validates GitHub owner/repo naming rules and strips optional `.git`.
+---   - Highlights only the `owner/repo` text inside quotes.
+---   - Does not match full URLs, SSH URLs, unquoted refs, or nested paths.
 ---
---- Accepted forms:
----   * `'owner/repository'`
----   * `"owner/repository"`
----   * `'owner/repository.git'`
----   * `"owner/repository.git"`
+--- API:
+---   pattern = ...
+---   resolve(parser, match) -> url-open.Link|nil
 ---
---- Matching rules:
----   * The opening and closing quotes must match.
----   * Owner names follow GitHub username/organization naming rules.
----   * Repository names follow GitHub repository naming rules.
----   * Only one `owner/repository` level is recognized.
----   * The repository may have an optional `.git` suffix, which is removed
----     from the generated GitHub URL.
----   * Only the reference inside the quotes is highlighted.
----
---- Limitations:
----   * Does not recognize unquoted `owner/repository` references.
----   * Does not parse plugin-manager commands or configuration semantics;
----     it recognizes the quoted reference independently of its context.
----   * Does not recognize full URLs, SSH clone URLs, or nested repository paths.
----   * Repository existence, accessibility, and visibility are not checked.
+--- @module 'url-open.parsers.github'
 
 local GITHUB_URL = "https://github.com/"
 
@@ -47,7 +29,7 @@ local WIKI_SUFFIX = ".wiki"
 local GIT_SUFFIX_LEN = #GIT_SUFFIX
 local WIKI_SUFFIX_LEN = #WIKI_SUFFIX
 
-local shared = require("url-open.parsers.shared.util")
+local shared = require("url-open.parsers.shared")
 local BYTE = shared.BYTE
 local MIME_TYPES = shared.MIME_TYPES
 

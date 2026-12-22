@@ -1,4 +1,23 @@
---- Flake references, nixpkgs install targets, and flake.lock GitHub nodes.
+--- Nix parser: finds flake references, nixpkgs package targets, and flake.lock GitHub nodes.
+---
+--- Supported formats (examples):
+---   github:owner/repo
+---   gitlab:group/repo
+---   sourcehut:~user/repo
+---   nixpkgs#ripgrep
+---
+---   # flake.lock (GitHub locked node)
+---   "locked": { "owner": "NixOS", "repo": "nixpkgs", ... "type": "github" }
+---
+--- Behavior:
+---   - Detects GitHub/GitLab/SourceHut flake refs and nixpkgs package refs in Nix text.
+---   - Detects GitHub locked nodes in `flake.lock` JSON (with host support).
+---   - Validates owner/repo/host shapes before emitting links.
+---
+--- API:
+---   parse(parser, line, bufnr, row) -> url-open.Link[]|nil
+---
+--- @module 'url-open.parsers.nix'
 
 local api = vim.api
 
@@ -6,7 +25,7 @@ local str_byte, str_find = string.byte, string.find
 local str_sub, str_gsub = string.sub, string.gsub
 local tbl_concat = table.concat
 
-local shared = require("url-open.parsers.shared.util")
+local shared = require("url-open.parsers.shared")
 local buffer_scan = shared.create_buffer_scan()
 local trim_trailing_punctuation = shared.trim_trailing_punctuation
 local is_ascii_alnum = shared.is_ascii_alnum

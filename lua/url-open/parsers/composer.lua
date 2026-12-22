@@ -1,19 +1,30 @@
---- PHP package names in composer.json dependency sections.
+--- Composer parser: finds PHP package names in `composer.json`.
 ---
---- Recognizes package declarations in:
----   * `require`
----   * `require-dev`
+--- Supported formats (examples):
+---   "require": {
+---     "php": ">=8.1",
+---     "laravel/framework": "^11.0"
+---   },
+---   "require-dev": {
+---     "phpunit/phpunit": "^11.0"
+---   }
 ---
---- Package names use Composer's lowercase `vendor/package` syntax.
---- Platform requirements without a vendor component are excluded.
+--- Behavior:
+---   - Scans only `require` / `require-dev` sections.
+---   - Accepts Composer package names in `vendor/package` form.
+---   - Skips platform requirements (e.g. `php`, `ext-json`) without vendor/package form.
+---   - Uses per-buffer cached dependency ranges (by changedtick).
 ---
---- Dependency-section ranges are cached per buffer changedtick.
+--- API:
+---   parse(parser, line, bufnr, row) -> url-open.Link[]|nil
+---
+--- @module 'url-open.parsers.composer'
 
 local api = vim.api
 
 local str_byte, str_find, str_sub = string.byte, string.find, string.sub
 
-local shared = require("url-open.parsers.shared.util")
+local shared = require("url-open.parsers.shared")
 local buffer_scan = shared.create_buffer_scan()
 
 local is_ascii_lower_alnum = shared.is_ascii_lower_alnum

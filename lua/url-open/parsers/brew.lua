@@ -1,4 +1,20 @@
---- Homebrew formulae and casks in Brewfiles.
+--- Brewfile parser: finds Homebrew formula/cask declarations.
+---
+--- Supported formats (examples):
+---   brew "ripgrep"
+---   brew 'fd'
+---   cask "visual-studio-code"
+---
+--- Behavior:
+---   - Matches only Brewfile declaration lines (`brew` / `cask`).
+---   - Ignores comments/strings that are not real declarations.
+---   - Returns the package token range and a Homebrew formula/cask URL.
+---
+--- API:
+---   pattern = { ... }
+---   resolve(parser, match) -> url-open.Link|nil
+---
+--- @module 'url-open.parsers.brew'
 
 local FORMULA_URL = "https://formulae.brew.sh/formula/"
 local CASK_URL = "https://formulae.brew.sh/cask/"

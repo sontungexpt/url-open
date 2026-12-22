@@ -1,23 +1,28 @@
---- Docker Hub image references in Dockerfiles.
+--- Dockerfile parser: finds Docker Hub image references in `FROM` instructions.
 ---
---- Recognizes:
----   * `FROM ubuntu`
----   * `FROM ubuntu:24.04`
----   * `FROM ubuntu@sha256:<digest>`
----   * `FROM user/image:tag`
----   * `FROM --platform=linux/amd64 alpine`
----   * `FROM --platform=$BUILDPLATFORM golang:1.24 AS build`
+--- Supported formats (examples):
+---   FROM ubuntu
+---   FROM ubuntu:24.04
+---   FROM ubuntu@sha256:<digest>
+---   FROM user/image:tag
+---   FROM --platform=linux/amd64 alpine
+---   FROM --platform=$BUILDPLATFORM golang:1.24 AS build
 ---
---- Only unqualified Docker Hub references are resolved.
---- Registry-qualified images, dynamic image references, and `scratch`
---- are excluded.
+--- Behavior:
+---   - Resolves only unqualified Docker Hub image names.
+---   - Skips registry-qualified refs, dynamic refs, and `scratch`.
+---   - Validates tag/digest syntax but links to the image page (without tag/digest).
+---   - Uses Docker Hub `/_/` namespace for official images.
 ---
---- Image tags and digests are validated but excluded from the generated URL.
---- Official images use Docker Hub's `_/` URL namespace.
+--- API:
+---   pattern = { ... }
+---   resolve(parser, match) -> url-open.Link|nil
+---
+--- @module 'url-open.parsers.docker'
 
 local str_byte, str_find, str_sub = string.byte, string.find, string.sub
 
-local shared = require("url-open.parsers.shared.util")
+local shared = require("url-open.parsers.shared")
 local is_ascii_lower_alnum = shared.is_ascii_lower_alnum
 local is_ascii_alpha = shared.is_ascii_alpha
 local is_ascii_alnum = shared.is_ascii_alnum

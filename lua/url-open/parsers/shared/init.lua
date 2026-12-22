@@ -1,10 +1,20 @@
---- Small shared mechanics for built-in parsers.
+--- Shared parser utilities (small helpers used by built-in parsers).
 ---
---- Parsers import only the helpers they need. This module does not decide URLs,
---- patterns, exclusions, link ranges, or validation policy.
+--- What this module provides:
+---   - Byte constants (`BYTE`) and common char checks (`is_ascii_*`, `is_*space`, etc.)
+---   - String scan helpers (`skip_space`, `find_quote_end`, `trim_trailing_punctuation`, ...)
+---   - Buffer scan cache helpers (`create_buffer_scan`, `row_in_ranges`, ...)
 ---
---- Security-related primitives are intentionally generic. Parsers must apply
---- them at the appropriate input boundary before emitting parsed results.
+--- Notes:
+---   - This module only provides low-level mechanics.
+---   - Parsers still own URL/target decisions, validation policy, and link ranges.
+---
+--- API:
+---   create_buffer_scan() -> scan(bufnr, compute) -> any
+---   row_in_ranges(ranges, row) -> boolean
+---   find_quote_end/is_* / trim_trailing_punctuation / ...
+---
+--- @module 'url-open.parsers.shared'
 
 local str_byte, str_sub = string.byte, string.sub
 local floor = math.floor
@@ -303,52 +313,91 @@ end
 -- ============================================================================
 
 do
-	---@type table<integer, table<integer, { tick: integer, value: any }>>
-	local buffer_scans = {}
+    ---@class witch-colors.parsers.shared.BufferScanEntry
+    ---@field tick? integer
+    ---@field value any
 
-	--- @type integer|nil
-	local cleanup_registered = nil
+    ---@alias witch-colors.parsers.shared.BufferScan table<integer, witch-colors.parsers.shared.BufferScanEntry>
 
-	--- Create a cached, per-buffer scan function.
-	---
-	--- The builder runs on a cache miss or when the buffer changes.
-	--- Each scanner owns its cache; one shared BufWipeout autocmd clears them.
-	---
-	---@return fun(bufnr: integer, build: fun(bufnr: integer): any): any
-	function M.create_buffer_scan()
-		---@type table<integer, { tick: integer, value: any }>
-		local scans = {}
+    -- Shared BufWipeout cleanup (one autocmd for all tracked buffer tables) ----
 
-		buffer_scans[#buffer_scans + 1] = scans
+    ---@type table<integer, any>[]
+    local tracked = {}
+    local cleanup_registered = false
 
-		if cleanup_registered == nil then
-			cleanup_registered = api.nvim_create_autocmd("BufWipeout", {
-				group = api.nvim_create_augroup("url-open.buffer-scans.bufwipeout", { clear = true }),
-				callback = function(args)
-					for index = 1, #buffer_scans do
-						buffer_scans[index][args.buf] = nil
-					end
-				end,
-			})
-		end
+    local function track(t)
+        tracked[#tracked + 1] = t
+        if not cleanup_registered then
+            cleanup_registered = true
+            vim.api.nvim_create_autocmd("BufWipeout", {
+                callback = function(args)
+                    local bufnr = args.buf
+                    for i = 1, #tracked do
+                        tracked[i][bufnr] = nil
+                    end
+                end,
+            })
+        end
+        return t
+    end
 
-		return function(bufnr, build)
-			local tick = api.nvim_buf_get_changedtick(bufnr)
-			local scan = scans[bufnr]
+    -- Per-buffer raw state ----------------------------------------------------
 
-			if scan and scan.tick == tick then
-				return scan.value
-			end
+    ---Create a per-buffer raw state table (no tick validation).
+    ---Cleared on BufWipeout via the shared buffer cleanup autocmd.
+    ---@generic V
+    ---@return table<integer, V>
+    function M.create_buffer_state()
+        return track({})
+    end
 
-			local value = build(bufnr)
-			scans[bufnr] = {
-				tick = tick,
-				value = value,
-			}
+    -- Per-buffer scan cache ---------------------------------------------------
 
-			return value
-		end
-	end
+    ---Create a cached per-buffer scan function (keyed by changedtick).
+    ---
+    ---The optional `is_cache_valid` callback is checked on cache hits (same tick) to
+    ---support external invalidation (e.g. dependency/file state changed).
+    ---@generic R
+    ---@param is_cache_valid? fun(value: R, bufnr: integer): boolean
+    ---@return fun(bufnr: integer, build: fun(bufnr: integer, cached: R|nil): R, force: nil|boolean): R
+    function M.create_buffer_scan(is_cache_valid)
+        ---@type witch-colors.parsers.shared.BufferScan
+        local scans = track({})
+
+        -- Custom validation.
+        if is_cache_valid then
+            return function(bufnr, build, force)
+                local cached = scans[bufnr]
+
+                if not force and cached and is_cache_valid(cached.value, bufnr) then
+                    return cached.value
+                end
+
+                local value = build(bufnr, cached and cached.value)
+                scans[bufnr] = { value = value }
+
+                return value
+            end
+        end
+
+        -- Changedtick validation.
+        return function(bufnr, build, force)
+            local tick = vim.api.nvim_buf_get_changedtick(bufnr)
+            local cached = scans[bufnr]
+
+            if not force and cached and cached.tick == tick then
+                return cached.value
+            end
+
+            local value = build(bufnr, cached and cached.value)
+            scans[bufnr] = {
+                tick = tick,
+                value = value,
+            }
+
+            return value
+        end
+    end
 end
 
 -- ============================================================================

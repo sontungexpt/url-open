@@ -1,9 +1,26 @@
---- Java dependencies in Maven POM XML files.
+--- Maven parser: finds Java dependencies in `pom.xml`.
+---
+--- Supported formats (examples):
+---   <dependency>
+---     <groupId>org.slf4j</groupId>
+---     <artifactId>slf4j-api</artifactId>
+---     <version>2.0.0</version>
+---   </dependency>
+---
+--- Behavior:
+---   - Looks for `<artifactId>...</artifactId>` and pairs it with the nearest preceding `<groupId>`.
+---   - Uses a small lookback window and resets context on dependency boundaries.
+---   - Maps coordinates to Maven Central / Google Maven / JitPack URLs.
+---
+--- API:
+---   parse(parser, line, bufnr, row) -> url-open.Link[]|nil
+---
+--- @module 'url-open.parsers.jvm.maven'
 
 local api = vim.api
 local str_find = string.find
 
-local create_buffer_scan = require("url-open.parsers.shared.util").create_buffer_scan
+local create_buffer_scan = require("url-open.parsers.shared").create_buffer_scan
 local dependency_url = require("url-open.parsers.jvm.shared.dependency_url")
 
 local scan_maven_groups = create_buffer_scan()
