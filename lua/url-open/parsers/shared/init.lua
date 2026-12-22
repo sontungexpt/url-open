@@ -17,8 +17,8 @@
 --- @module 'url-open.parsers.shared'
 
 local str_byte, str_sub = string.byte, string.sub
-local floor = math.floor
-local api = vim.api
+local bit = bit or require("bit")
+local rshift = bit.rshift
 
 local M = {}
 
@@ -292,7 +292,7 @@ function M.row_in_ranges(ranges, row)
 	local low, high = 1, #ranges / 2
 
 	while low <= high do
-		local mid = floor((low + high) / 2)
+		local mid = rshift(low + high, 1)
 		local first = ranges[mid * 2 - 1]
 		local last = ranges[mid * 2]
 
