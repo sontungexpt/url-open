@@ -42,8 +42,8 @@ local DEPENDENCY_SECTIONS = {
 }
 
 --- Basic npm package-name validation (enough to avoid obvious false positives).
----@param name string
----@return boolean
+---@param name string Package name from JSON key
+---@return boolean ok True when name looks valid
 local function is_package_name(name)
 	if name == "." or name == ".." then return false end
 	-- Scoped: @scope/name | Unscoped: name
@@ -54,8 +54,8 @@ local function is_package_name(name)
 end
 
 --- Build row -> links index for dependency keys in the buffer.
----@param bufnr integer
----@return table<integer, url-open.Link[]>
+---@param bufnr integer Buffer handle
+---@return table<integer, url-open.Link[]> links_by_row Map of row -> link list
 local function build_dependency_links(bufnr)
 	local lines = api.nvim_buf_get_lines(bufnr, 0, -1, false)
 	local links_by_row = {}

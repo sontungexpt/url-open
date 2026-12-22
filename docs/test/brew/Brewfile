@@ -1,6 +1,11 @@
-# INVALID / IGNORED CASE
+# INVALID / IGNORED CASES
 tap "homebrew/core"
+# brew "commented-out"
+echo brew "not-a-declaration"
+
 # VALID CASES
 brew "git"
-brew "ripgrep"
+brew 'ripgrep'
 cask "firefox"
+brew "jq", args: ["with-oniguruma"]
+  cask 'visual-studio-code'

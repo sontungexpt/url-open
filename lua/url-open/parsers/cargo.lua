@@ -37,7 +37,7 @@ local buffer_scan = shared.create_buffer_scan()
 local find_quote_end = shared.find_quote_end
 local is_ascii_alnum = shared.is_ascii_alnum
 local row_in_ranges = shared.row_in_ranges
-local skip_space = shared.skip_horizontal_space
+local skip_horizontal_space = shared.skip_horizontal_space
 
 local BYTE = shared.BYTE
 
@@ -51,15 +51,15 @@ local DEPENDENCY_SECTIONS = {
 }
 
 --- True if `byte` is allowed in an unquoted TOML key (`A-Z a-z 0-9 _ -`).
----@param byte integer|nil
----@return boolean
+---@param byte integer|nil Byte value
+---@return boolean ok True when byte is valid in an unquoted TOML key
 local function is_bare_key_byte(byte)
 	return is_ascii_alnum(byte) or byte == BYTE.HYPHEN or byte == BYTE.UNDERSCORE
 end
 
 --- Find the closing quote of a TOML key.
 --- Double quotes may use backslash escapes; single quotes do not.
----@param text string
+---@param text string Source line/text
 ---@param open integer 1-based index of opening quote
 ---@return integer|nil close 1-based index of closing quote
 ---@return integer|nil next_pos 1-based index after closing quote
@@ -74,7 +74,7 @@ end
 ---   serde        -> "serde"
 ---   "serde-json" -> "serde-json"
 ---
----@param text string
+---@param text string Source line/text
 ---@param pos integer 1-based parse position
 ---@return string|nil key Key text (without quotes)
 ---@return integer|nil key_start 1-based start of key text
@@ -99,12 +99,12 @@ end
 ---
 --- The whole string must be a valid key path (spaces allowed).
 ---
----@param text string
+---@param text string Dotted key text
 ---@return string[]|nil keys Key parts in order
 ---@return integer[]|nil starts 1-based start position for each key part
 local function parse_key_path(text)
 	local keys, starts = {}, {}
-	local pos = skip_space(text, 1)
+	local pos = skip_horizontal_space(text, 1)
 	local len = #text
 
 	while true do
@@ -115,11 +115,11 @@ local function parse_key_path(text)
 
 		keys[#keys + 1] = key
 		starts[#starts + 1] = key_start
-		pos = skip_space(text, next_pos)
+		pos = skip_horizontal_space(text, next_pos)
 
 		local b = str_byte(text, pos)
 		if b == BYTE.DOT then
-			pos = skip_space(text, pos + 1)
+			pos = skip_horizontal_space(text, pos + 1)
 		elseif pos > len then
 			return keys, starts
 		else
@@ -135,13 +135,13 @@ end
 ---   [workspace.dependencies]
 ---   [[bin]]  (array-of-tables)
 ---
----@param line string
+---@param line string Source line
 ---@return string[]|nil keys Parsed header key path
 ---@return integer|nil content_start 1-based position right after `[` or `[[`
 ---@return boolean|nil is_array True for `[[...]]`
 ---@return integer[]|nil starts 1-based key starts (relative to header content)
 local function parse_table_header(line)
-	local pos = skip_space(line, 1)
+	local pos = skip_horizontal_space(line, 1)
 	if str_byte(line, pos) ~= BYTE.OPEN_SQUARE then return nil end
 
 	local is_array = str_byte(line, pos + 1) == BYTE.OPEN_SQUARE
@@ -174,7 +174,7 @@ local function parse_table_header(line)
 	if not close_pos then return nil end
 
 	-- Allow only whitespace/comment after the header.
-	index = skip_space(line, index)
+	index = skip_horizontal_space(line, index)
 	local trailing = str_byte(line, index)
 	if trailing ~= nil and trailing ~= BYTE.HASH then return nil end
 
@@ -190,9 +190,9 @@ end
 ---   [workspace.dependencies]
 ---   [target.<...>.dependencies]
 ---
----@param keys string[]
----@param count integer
----@return boolean
+---@param keys string[] Header key path parts
+---@param count integer Number of parts to check
+---@return boolean ok True when path is a dependency table
 local function is_dependency_table(keys, count)
 	if count == 1 then return DEPENDENCY_SECTIONS[keys[1]] == true end
 	if count == 2 then return keys[1] == "workspace" and keys[2] == "dependencies" end
@@ -200,8 +200,8 @@ local function is_dependency_table(keys, count)
 end
 
 --- Basic Cargo crate-name check (used to avoid false positives).
----@param name string
----@return boolean
+---@param name string Candidate crate name
+---@return boolean ok True when name looks like a crate name
 local function is_crate_name(name)
 	return #name > 0
 		and #name <= MAX_CRATE_NAME_LEN
@@ -213,8 +213,8 @@ end
 --- Example:
 ---   foo = { package = "real-name", version = "1" }  -> "real-name"
 ---
----@param line string
----@return string|nil
+---@param line string Source line
+---@return string|nil crate_name Alias package name, or nil when none
 local function package_alias(line)
 	local name = str_match(line, 'package%s*=%s*"([%a][%w%-_]*)"')
 		or str_match(line, "package%s*=%s*'([%a][%w%-_]*)'")
@@ -229,9 +229,9 @@ end
 ---   [dependencies.serde] -> ("serde", start)
 ---   [target.'cfg(unix)'.dependencies.nix] -> ("nix", start)
 ---
----@param keys string[]
----@param starts integer[]
----@return string|nil name
+---@param keys string[] Header key path parts
+---@param starts integer[] 1-based start positions for key parts
+---@return string|nil name Crate name
 ---@return integer|nil name_start 1-based key start in header content
 local function dependency_table_name(keys, starts)
 	local count = #keys
@@ -251,24 +251,24 @@ end
 ---
 --- We return only the first key part (`serde`) as the crate key.
 ---
----@param line string
----@return string|nil key
+---@param line string Source line
+---@return string|nil key Dependency key (crate key)
 ---@return integer|nil key_start 1-based key start in line
 local function parse_dependency_key(line)
-	local pos = skip_space(line, 1)
+	local pos = skip_horizontal_space(line, 1)
 	local key, key_start, next_pos = parse_key_component(line, pos)
 	if not key or not is_crate_name(key) then return nil end
 	---@cast key_start integer
 	---@cast next_pos integer
 
-	pos = skip_space(line, next_pos)
+	pos = skip_horizontal_space(line, next_pos)
 	-- Allow dotted keys like `serde.workspace = true`.
 	while str_byte(line, pos) == BYTE.DOT do
-		pos = skip_space(line, pos + 1)
+		pos = skip_horizontal_space(line, pos + 1)
 		local component, _, after = parse_key_component(line, pos)
 		if not component then return nil end
 		---@cast after integer
-		pos = skip_space(line, after)
+		pos = skip_horizontal_space(line, after)
 	end
 
 	-- Must be an assignment (`=`), not just a key.
@@ -286,8 +286,8 @@ end
 ---   serde = "1"         <- included
 ---   [package]           <- closes previous range
 ---
----@param bufnr integer
----@return integer[] ranges 0-based row ranges (end is exclusive)
+---@param bufnr integer Buffer handle
+---@return integer[] ranges Flat half-open 0-based row ranges
 local function build_dependency_ranges(bufnr)
 	local lines = api.nvim_buf_get_lines(bufnr, 0, -1, false)
 	local ranges = {}

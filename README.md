@@ -14,8 +14,7 @@ Easy to use, easy to configure, easy to extend.
 - [Features](#features)
 - [Requirements](#requirements)
 - [Installation](#installation)
-- [Setup](#setup)
-- [Usage](#usage)
+- [Quick start (beginner)](#quick-start-beginner)
 - [Built-in parsers](#built-in-parsers)
 - [Built-in providers](#built-in-providers)
 - [Detection examples](#detection-examples)
@@ -23,6 +22,7 @@ Easy to use, easy to configure, easy to extend.
 - [Cursor matching](#cursor-matching)
 - [Highlights](#highlights)
 - [Skipped buffers](#skipped-buffers)
+- [Common config (copy/paste)](#common-config-copypaste)
 - [Default config](#default-config)
 - [Lua API](#lua-api)
 - [Autocmds](#autocmds)
@@ -74,29 +74,36 @@ vim.pack.add({
 require("url-open").setup({})
 ```
 
-No configuration is required — `opts = {}` uses the default config and creates native mappings (`gx`, `<C-LeftMouse>`). You can also call `open_url_under_cursor()` directly.
+No configuration is required. With `opts = {}`, url-open uses defaults and creates `gx` / `<C-LeftMouse>` for you.
 
-## Setup
+## Quick start (beginner)
 
-The smallest working config:
+1. Install the plugin (see above) and run setup:
 
 ```lua
 require("url-open").setup({})
 ```
 
-## Usage
+2. Open any file that contains a URL/path (for example a `README.md` or `package.json`).
+3. Move your cursor onto the link.
+4. Press `gx` to open it.
 
-- Press `gx` on a link/path to open it.
-- Or `<C-LeftMouse>` to open a link by click (only when the click is on a link).
-- Links are highlighted in visible rows; the active link is the one `gx` will open.
-- If `confirm.enabled = true` (default), url-open asks/checks before opening.
+What you should see:
+- Detected links are highlighted.
+- The link under your cursor is the one that will open.
+- A small confirmation may appear before opening (this is normal; it is a safety check).
+
+Useful defaults:
+- `gx` = open link under cursor
+- `<C-LeftMouse>` = click to open a link
+- `confirm.enabled = true` = ask/check before opening (recommended)
 
 Need custom links? See [COOKBOOK.md](./COOKBOOK.md).
-To use your own mapping, see [Native keymap](#native-keymap).
+Want your own keymap? See [Native keymap](#native-keymap).
 
 ## Built-in parsers
 
-These work out of the box (default config).
+These work out of the box (no config needed).
 
 | Parser           | Where it works                                                                     | Opens                                                                                |
 | ---------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -388,6 +395,24 @@ require("url-open").disable_highlighting(bufnr) -- specific buffer
 require("url-open").enable_highlighting(0)      -- resume current buffer
 require("url-open").enable_highlighting(bufnr)  -- resume specific buffer
 require("url-open").enable_highlighting()       -- resume every buffer
+```
+
+## Common config (copy/paste)
+
+```lua
+require("url-open").setup({
+  -- Ask less, but still protect against risky/unsafe targets:
+  -- confirm = { mode = "trust_safe" },
+
+  -- Enable LSP document links (textDocument/documentLink):
+  -- providers = { lsp = { enabled = true } },
+
+  -- Disable a built-in parser you don't want:
+  -- parsers = { path = { enabled = false } },
+
+  -- Use your own keymap instead of gx / <C-LeftMouse>:
+  -- native_mapping = false,
+})
 ```
 
 ## Default config

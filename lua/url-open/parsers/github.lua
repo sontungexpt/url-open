@@ -5,12 +5,13 @@
 ---   use "owner/repository"
 ---   { 'owner/repository' }
 ---   "owner/repository.git"
+---   "owner/repository.wiki"
 ---
 --- Behavior:
----   - Matches quoted `owner/repository` (single or double quotes, same quote on both sides).
----   - Validates GitHub owner/repo naming rules and strips optional `.git`.
----   - Highlights only the `owner/repo` text inside quotes.
----   - Does not match full URLs, SSH URLs, unquoted refs, or nested paths.
+---   - Matches quoted `owner/repository` (single or double quotes).
+---   - Validates GitHub owner/repo naming rules.
+---   - Strips optional `.git` / `.wiki` suffix from the target URL.
+---   - Highlights the original `owner/repo...` text inside quotes.
 ---
 --- API:
 ---   pattern = ...
@@ -18,106 +19,63 @@
 ---
 --- @module 'url-open.parsers.github'
 
-local GITHUB_URL = "https://github.com/"
-
--- GitHub limits.
-local MAX_OWNER_LEN = 39
-local MAX_REPO_LEN = 100
-
-local GIT_SUFFIX = ".git"
-local WIKI_SUFFIX = ".wiki"
-local GIT_SUFFIX_LEN = #GIT_SUFFIX
-local WIKI_SUFFIX_LEN = #WIKI_SUFFIX
+local str_byte, str_find, str_sub, str_lower = string.byte, string.find, string.sub, string.lower
 
 local shared = require("url-open.parsers.shared")
-local BYTE = shared.BYTE
-local MIME_TYPES = shared.MIME_TYPES
+local BYTE, MIME_TYPES = shared.BYTE, shared.MIME_TYPES
 
-local type = type
-local str_byte, str_find, str_sub = string.byte, string.find, string.sub
-local str_lower = string.lower
+local GITHUB_URL = "https://github.com/"
+local MAX_OWNER_LEN, MAX_REPO_LEN = 39, 100
 
---- Validate a GitHub username or organization name.
----
---- Allowed:
----   * ASCII letters and digits.
----   * Single hyphens between characters.
----
---- @param owner string
---- @return boolean
+--- GitHub owner/org: alnum or single hyphens, no leading/trailing hyphen.
+---@param owner string
+---@return boolean
 local function is_valid_owner(owner)
 	local len = #owner
-
 	if len == 0 or len > MAX_OWNER_LEN then return false end
-
-	if MIME_TYPES[str_lower(owner)] then return false end
-
+	if MIME_TYPES[str_lower(owner)] then return false end -- avoid "image/png"-like false positives
 	if str_byte(owner, 1) == BYTE.HYPHEN or str_byte(owner, len) == BYTE.HYPHEN then return false end
-
 	return not str_find(owner, "--", 1, true)
 end
 
---- Normalize the conventional Git clone suffix.
----
---- @param repo string
---- @return string
-local function strip_git_suffix(repo)
-	if #repo >= GIT_SUFFIX_LEN and str_sub(repo, -GIT_SUFFIX_LEN) == GIT_SUFFIX then
-		return str_sub(repo, 1, -GIT_SUFFIX_LEN - 1)
-	end
-
+--- Strip common GitHub repo suffixes from the target name.
+---@param repo string
+---@return string
+local function strip_repo_suffix(repo)
+	local lower = str_lower(repo)
+	if #lower > 4 and str_sub(lower, -4) == ".git" then return str_sub(repo, 1, -5) end
+	if #lower > 5 and str_sub(lower, -5) == ".wiki" then return str_sub(repo, 1, -6) end
 	return repo
 end
 
---- Validate a normalized GitHub repository name.
----
---- The pattern already restricts characters to ASCII letters, digits,
---- periods, hyphens and underscores.
----
---- @param repo string
---- @return boolean
+--- Validate normalized GitHub repository name.
+---@param repo string
+---@return boolean
 local function is_valid_repo(repo)
 	local len = #repo
-
-	if len == 0 or len > MAX_REPO_LEN then return false end
-
-	-- Reject path traversal components.
-	if repo == "." or repo == ".." then return false end
-
-	-- Only the final five characters are needed for suffix validation.
-	local suffix = str_lower(str_sub(repo, -WIKI_SUFFIX_LEN))
-
-	return suffix ~= WIKI_SUFFIX and str_sub(suffix, -GIT_SUFFIX_LEN) ~= GIT_SUFFIX
+	if len == 0 or len > MAX_REPO_LEN or repo == "." or repo == ".." then return false end
+	-- Pattern already restricts chars; reject leftover suffix forms.
+	local lower = str_lower(repo)
+	return not (str_sub(lower, -4) == ".git" or str_sub(lower, -5) == ".wiki")
 end
 
 ---@type url-open.Parser
 return {
-	--- The same quote must open and close the string (`%1`).
-	---
-	--- Owner excludes `.` and `_`, rejecting filesystem-like references
-	--- such as `./repo` and `my_mod/repo`.
-	---
-	--- Repository allows GitHub's ASCII naming characters.
+	-- Same quote must open/close (`%1`). Owner excludes `.`/`_` to avoid path-like refs.
 	pattern = "([\"'])([A-Za-z0-9%-]+)/([A-Za-z0-9._%-]+)%1",
 
 	resolve = function(_, match)
 		local owner, repo = match.captures[2], match.captures[3]
-
 		if type(owner) ~= "string" or type(repo) ~= "string" then return nil end
-
 		if not is_valid_owner(owner) then return nil end
 
-		local name = strip_git_suffix(repo)
-
+		local name = strip_repo_suffix(repo)
 		if not is_valid_repo(name) then return nil end
 
-		-- Exclude the surrounding quotes from the highlighted range.
-		-- Keep the original `.git` text highlighted when present.
-		local col_start = match.col_start + 1
-
+		local col_start = match.col_start + 1 -- skip opening quote
 		return {
 			col_start = col_start,
-			col_end = col_start + #owner + 1 + #repo,
+			col_end = col_start + #owner + 1 + #repo, -- keep original text (incl. suffix)
 			target = GITHUB_URL .. owner .. "/" .. name,
 			kind = "url",
 		}
