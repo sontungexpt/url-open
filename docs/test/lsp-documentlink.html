@@ -3,11 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <title>url-open LSP documentLink test</title>
+    <!-- VALID CASES (LSP documentLink targets) -->
     <link rel="stylesheet" href="https://example.com/style.css" />
   </head>
   <body>
     <a href="https://neovim.io">Neovim</a>
     <a href="https://github.com/sontungexpt/url-open">url-open</a>
     <img src="https://example.com/image.png" alt="test image" />
+    <!-- INVALID / IGNORED CASE -->
+    <p>plain text (not a documentLink)</p>
   </body>
 </html>

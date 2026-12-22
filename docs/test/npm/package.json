@@ -1,5 +1,6 @@
 {
-  "name": "fixture-project",
+  "name": "fixture-project-invalid-root-field",
+  "version": "0.0.0-invalid-root-field",
   "dependencies": {
     "@scope/package": "^1.2.3",
     "react": "^18.0.0"

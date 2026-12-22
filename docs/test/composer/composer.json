@@ -1,7 +1,10 @@
 {
-  "_invalid_fixture_metadata": "not a package declaration",
+  "_comment_invalid": "top-level metadata fields are not package declarations",
+  "name": "acme/fixture",
   "description": "fixture metadata",
   "require": {
+    "php": ">=8.1",
+    "ext-json": "*",
     "laravel/framework": "^13.46.0",
     "guzzlehttp/guzzle": "^8.6.4"
   },

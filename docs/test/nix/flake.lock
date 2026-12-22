@@ -1,9 +1,13 @@
 {
-  "_invalid_fixture_metadata": "not a GitHub node",
+  "_comment_invalid": "metadata and non-GitHub nodes should not be parsed as GitHub refs",
   "nodes": {
     "nixpkgs": {
       "locked": { "owner": "NixOS", "repo": "nixpkgs", "type": "github" },
       "original": { "owner": "NixOS", "repo": "nixpkgs", "type": "github" }
+    },
+    "local": {
+      "locked": { "path": "./local", "type": "path" },
+      "original": { "path": "./local", "type": "path" }
     }
   },
   "root": "nixpkgs"

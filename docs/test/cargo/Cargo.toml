@@ -1,4 +1,4 @@
-# INVALID / IGNORED CASE
+# INVALID / IGNORED CASES
 [package]
 name = "url-open-fixture"
 version = "0.1.0"
@@ -7,16 +7,24 @@ version = "0.1.0"
 [dependencies]
 serde = "1.0"
 tokio = { version = "1", features = ["macros"] }
+serde_renamed = { package = "serde_json", version = "1" }
 
-[dev-dependencies.fixture]
-package = "pretty_assertions"
+# INVALID / IGNORED CASES (path/git deps without package alias)
+local_dep = { path = "../local_dep" }
+git_dep = { git = "https://github.com/example/repo" }
+
+# VALID CASE (detailed dependency table)
+[dev-dependencies.pretty_assertions]
 version = "1"
 
+# VALID CASE
 [workspace.dependencies]
 anyhow = "1"
 
+# VALID CASE
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# VALID CASE
 [target.x86_64-unknown-linux-gnu.dependencies]
 openssl = { version = "0.10" }
