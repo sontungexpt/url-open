@@ -18,16 +18,14 @@
 
 local NUGET_URL = "https://www.nuget.org/packages/"
 
-local PATTERNS = {
-    '<[Pp]ackage[Rr]eference%s+[Ii]nclude="()([%w%.%-_]+)"',
-    '<[Pp]ackage[Rr]eference%s+[Uu]pdate="()([%w%.%-_]+)"',
-    '<[Pp]ackage[Vv]ersion%s+[Ii]nclude="()([%w%.%-_]+)"',
-    '<[Pp]ackage%s+[Ii]d="()([%w%.%-_]+)"',
-}
-
 --- @type url-open.Parser
 return {
-    pattern = PATTERNS,
+    pattern = {
+        '<[Pp]ackage[Rr]eference%s+[Ii]nclude="()([%w%.%-_]+)"',
+        '<[Pp]ackage[Rr]eference%s+[Uu]pdate="()([%w%.%-_]+)"',
+        '<[Pp]ackage[Vv]ersion%s+[Ii]nclude="()([%w%.%-_]+)"',
+        '<[Pp]ackage%s+[Ii]d="()([%w%.%-_]+)"',
+    },
 
     resolve = function(_, match, line)
         local pos = match.captures[1]
