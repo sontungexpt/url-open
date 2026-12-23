@@ -4,6 +4,14 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.3")
 }
 
+// VALID: version-catalog aliases (resolved from ./gradle/libs.versions.toml)
+dependencies {
+    implementation(libs.guava)
+    testImplementation(libs.junit.jupiter)
+    implementation(libs.androidx.core.ktx)
+    alias(libs.plugins.kotlin.jvm)
+}
+
 // INVALID / IGNORED: not a Maven coordinate
 val label = "not a coordinate"
 val missingVersion = "com.example:thing"

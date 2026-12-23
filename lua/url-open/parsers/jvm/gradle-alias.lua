@@ -95,12 +95,10 @@ local function parse_catalog(text)
 
 			if cur and key then
 				local mg, ma = str_match(line, 'module%s*=%s*["\']([%w][%w%.%-_]*):([%w][%w%.%-_]*)["\']')
-				if mg and ma then
-					libs[cur] = repo_url.artifact(mg, ma)
+				if mg and ma then libs[cur] = repo_url.artifact(mg, ma)
 				else
 					local pid = str_match(line, 'id%s*=%s*["\']([%w][%w%.%-_]*)["\']')
-					if pid then
-						plugins[cur] = repo_url.plugin(pid)
+					if pid then plugins[cur] = repo_url.plugin(pid)
 					else
 						local gv = str_match(line, 'group%s*=%s*["\']([%w][%w%.%-_]*)["\']')
 						local nv = str_match(line, 'name%s*=%s*["\']([%w][%w%.%-_]*)["\']')
@@ -117,27 +115,22 @@ local function parse_catalog(text)
 end
 
 
---- Resolve catalog for buffer (path cached per buffer, content cached by util.file).
 ---@param bufnr integer
 ---@return url-open.parser.GradleAlias.Catalog|nil
 local function get_catalog(bufnr)
 	local path = catalog_path_by_buf[bufnr]
 	if path == nil then
-		local name = api.nvim_buf_get_name(bufnr)
-		local dir = fs.dirname(name)
+		local dir = fs.dirname(api.nvim_buf_get_name(bufnr))
 		if not dir or dir == "" then dir = uv.cwd() end
 		path = (dir and dir ~= "") and fs.find({ CATALOG, CATALOG_FALLBACK }, { upward = true, type = "file", path = dir })[1] or false
 		catalog_path_by_buf[bufnr] = path
 	end
 	if not path then return nil end
-
 	local cached = catalog_cache[path]
 	if cached then return cached end
 	local text = file.read(path)
-	if not text then return nil end
-	local parsed = parse_catalog(text)
-	catalog_cache[path] = parsed
-	return parsed
+	if text then catalog_cache[path] = parse_catalog(text) end
+	return catalog_cache[path]
 end
 
 
@@ -148,8 +141,7 @@ return {
 		local catalog = get_catalog(bufnr)
 		if not catalog then return nil end
 
-		local links
-		local init = 1
+		local links, init = nil, 1
 		while true do
 			local s, accessor = str_match(line, ACCESSOR_PATTERN, init)
 			if not s then break end
@@ -159,18 +151,17 @@ return {
 			if str_find(accessor, "bundles.", 1, true) == 1 or str_find(accessor, "versions.", 1, true) == 1 then
 				target = nil
 			elseif str_find(accessor, "plugins.", 1, true) == 1 then
-				target = catalog.plugins[normalize_key(string.sub(accessor, 9))]
+				target = catalog.plugins[normalize_key(str_sub(accessor, 9))]
 			else
 				target = catalog.libs[normalize_key(accessor)]
 			end
 
 			if target then
-				local col_start = s - 1
 				links = links or {}
+				local col_start = s - 1
 				links[#links + 1] = { col_start = col_start, col_end = col_start + 5 + #accessor, target = target }
 			end
 		end
-
 		return links
 	end,
 }
