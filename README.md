@@ -121,6 +121,7 @@ These work out of the box (no config needed).
 | `nuget`          | `*.csproj`, `*.fsproj`, `*.vbproj`, `packages.config`                              | NuGet packages                                                                       |
 | `maven`          | `pom.xml`                                                                          | Maven Central artifacts                                                              |
 | `gradle`         | `*.gradle`, `*.gradle.kts`                                                         | Maven Central / Google Maven / JitPack artifacts                                     |
+| `gradle_alias`   | `*.gradle`, `*.gradle.kts`                                                         | Resolves `libs.*` aliases via nearest `libs.versions.toml`                           |
 | `gradle_catalog` | `libs.versions.toml`, `lib.versions.toml`, `libs.version.toml`, `lib.version.toml` | Maven Central / Google Maven / JitPack artifacts and Gradle plugin markers           |
 | `nix`            | `*.nix`, `flake.lock`                                                              | GitHub/GitLab/SourceHut flake refs, `nixpkgs#package`, and `flake.lock` GitHub nodes |
 
@@ -407,13 +408,22 @@ require("url-open").setup({
   -- Enable LSP document links (textDocument/documentLink):
   -- providers = { lsp = { enabled = true } },
 
-  -- Disable a built-in parser you don't want:
+  -- Disable ONE built-in parser you don't want:
   -- parsers = { path = { enabled = false } },
+
+  -- Disable ALL built-in parsers (no parser-based link detection):
+  -- parsers = false,
+
+  -- Disable ALL providers (for example, LSP links):
+  -- providers = false,
 
   -- Use your own keymap instead of gx / <C-LeftMouse>:
   -- native_mapping = false,
 })
 ```
+
+> Newbie tip: `parsers` find links from text patterns (URLs, package names, file paths, etc.).
+> `providers` come from external sources (like LSP). If you don't want one group at all, set it to `false`.
 
 ## Default config
 
@@ -559,6 +569,12 @@ require("url-open").setup({
         -- Java and Kotlin Gradle dependencies (Groovy and Kotlin DSL).
         gradle = {
             path = "url-open.parsers.jvm.gradle",
+            enabled = { "%.gradle$", "%.gradle%.kts$" },
+        },
+
+        -- Gradle catalog aliases (libs.*) in build scripts.
+        gradle_alias = {
+            path = "url-open.parsers.jvm.gradle-alias",
             enabled = { "%.gradle$", "%.gradle%.kts$" },
         },
 

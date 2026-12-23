@@ -90,9 +90,12 @@ end
 --- @return integer count
 function M.enabled_parsers(bufnr)
     local parsers, count = {}, 0
+    local parser_specs = config.parsers
+    if type(parser_specs) ~= "table" then return parsers, 0 end
+
     local bufname = api.nvim_buf_get_name(bufnr)
 
-    for name, parser in pairs(config.parsers) do
+    for name, parser in pairs(parser_specs) do
         if type(parser) == "table" and is_enabled(parser.enabled, bufnr, bufname) then
             ---@cast parser url-open.ParserSpec
             parser.name = parser.name or name
