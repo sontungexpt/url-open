@@ -138,6 +138,12 @@ local config = {
             enabled = { "%.gradle$", "%.gradle%.kts$" },
         },
 
+        -- Gradle catalog aliases in build.gradle(.kts): libs.* -> libs.versions.toml
+        gradle_alias = {
+            path = "url-open.parsers.jvm.gradle-alias",
+            enabled = { "%.gradle$", "%.gradle%.kts$" },
+        },
+
         -- Gradle version catalogs (libs.versions.toml).
         gradle_catalog = {
             path = "url-open.parsers.jvm.gradle-catalog",
