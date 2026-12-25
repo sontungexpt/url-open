@@ -638,29 +638,6 @@ buffer number (`0` for current).
 No user commands are registered. Native mappings are created by default;
 see [Native keymap](#native-keymap) to replace or disable them.
 
-## Autocmds
-
-`url-open` emits `User` autocmds:
-
-```lua
-vim.api.nvim_create_autocmd("User", {
-  pattern = "UrlOpenHighlightStart",
-  callback = function(args)
-    local bufnr = args.data.buf
-  end,
-})
-
-vim.api.nvim_create_autocmd("User", {
-  pattern = "UrlOpenConfirmStart",
-  callback = function(args)
-    local bufnr = args.data.buf
-  end,
-})
-```
-
-- `UrlOpenHighlightStart`: before a highlight flush pass for a buffer.
-- `UrlOpenConfirmStart`: before opening the confirm UI.
-
 ## Troubleshooting
 
 - With `exact_cursor_match = true`, put the cursor directly on a highlighted

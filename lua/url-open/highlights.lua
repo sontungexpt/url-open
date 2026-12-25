@@ -1,97 +1,55 @@
---- Shared, lazy highlight definitions for url-open.
----
---- Requiring this module has no side effects. A section is defined only when
---- its feature first uses a built-in highlight group. One ColorScheme autocmd
---- restores only sections that have actually been activated.
---- Requires Neovim 0.11+.
+--- Shared highlight names/definitions for url-open.
+--- Accessing a known highlight group name defines it lazily and returns it.
+--- All groups are re-applied on ColorScheme.
 
 local api = vim.api
-local pairs = pairs
 
-local M = {}
+---@type table<string, vim.api.keyset.highlight>
+local defs = {
+	UrlOpenLink = { underline = true },
+	UrlOpenLinkActive = { fg = "#9DB6C8", sp = "#7893A8", ctermfg = 110, underline = true },
 
--- ============================================================================
--- Group names (single source of truth)
--- ============================================================================
-
-M.LINK = "UrlOpenLink"
-M.LINK_ACTIVE = "UrlOpenLinkActive"
-
-M.CONFIRM_BORDER = "UrlOpenConfirmBorder"
-M.CONFIRM_BORDER_WARNING = "UrlOpenConfirmBorderWarning"
-M.CONFIRM_TITLE = "UrlOpenConfirmTitle"
-M.CONFIRM_TITLE_WARNING = "UrlOpenConfirmTitleWarning"
-M.CONFIRM_FOOTER = "UrlOpenConfirmFooter"
-M.CONFIRM_LINK = "UrlOpenConfirmLink"
-M.CONFIRM_WARNING = "UrlOpenConfirmWarning"
-
--- ============================================================================
--- Palette
--- ============================================================================
-
--- One low-saturation palette shared by the confirm UI and inline links.
--- These groups are intentionally independent of LSP, Treesitter, and
--- diagnostic highlight namespaces. `default = true` (applied in `define`)
--- respects user overrides.
---- @type table<string, table<string, vim.api.keyset.highlight>>
-local PALETTE = {
-    confirm = {
-        [M.CONFIRM_BORDER] = { link = "FloatBorder" },
-        [M.CONFIRM_BORDER_WARNING] = { fg = "#B58E5D" },
-        [M.CONFIRM_TITLE] = { link = "FloatTitle" },
-        [M.CONFIRM_TITLE_WARNING] = { fg = "#D8AD70", bold = true },
-        [M.CONFIRM_FOOTER] = { link = "FloatFooter" },
-        [M.CONFIRM_LINK] = { fg = "#91B5BF" },
-        [M.CONFIRM_WARNING] = { fg = "#D8AD70" },
-    },
-    links = {
-        [M.LINK] = { underline = true },
-        [M.LINK_ACTIVE] = {
-            fg = "#9DB6C8",
-            sp = "#7893A8",
-            ctermfg = 110,
-            underline = true,
-        },
-    },
+	UrlOpenConfirmBorder = { link = "FloatBorder" },
+	UrlOpenConfirmBorderWarning = { fg = "#B58E5D" },
+	UrlOpenConfirmTitle = { link = "FloatTitle" },
+	UrlOpenConfirmTitleWarning = { fg = "#D8AD70", bold = true },
+	UrlOpenConfirmFooter = { link = "FloatFooter" },
+	UrlOpenConfirmLink = { fg = "#91B5BF" },
+	UrlOpenConfirmWarning = { fg = "#D8AD70" },
 }
 
--- ============================================================================
--- Internals
--- ============================================================================
+local theme_load_triggered = false
 
+---@class url-open.Highlights
+---@field UrlOpenLink string
+---@field UrlOpenLinkActive string
+---@field UrlOpenConfirmBorder string
+---@field UrlOpenConfirmBorderWarning string
+---@field UrlOpenConfirmTitle string
+---@field UrlOpenConfirmTitleWarning string
+---@field UrlOpenConfirmFooter string
+---@field UrlOpenConfirmLink string
+---@field UrlOpenConfirmWarning string
+return setmetatable({}, {
+	__index = function(t, name)
+		local spec = defs[name]
+		if not spec then return nil end
 
---- Define every group of a section without mutating the palette.
---- @param section string
-local function define(section)
-    for name, spec in pairs(PALETTE[section]) do
-        spec.default = true
-        api.nvim_set_hl(0, name, spec)
-    end
-end
+		spec.default = true
+		api.nvim_set_hl(0, name, spec)
 
---- Sections that have been activated so far.
---- @type table<string, true>
-local active = {}
-
-api.nvim_create_autocmd("ColorScheme", {
-    group = api.nvim_create_augroup("url-open.colorscheme", { clear = true }),
-    callback = function()
-        for section in pairs(active) do
-            define(section)
-        end
-    end,
+		if not theme_load_triggered then
+			theme_load_triggered = true
+			api.nvim_create_autocmd("ColorScheme", {
+				callback = function()
+					for _, n in pairs(t) do
+						api.nvim_set_hl(0, n, defs[n])
+					end
+				end,
+			})
+			api.nvim_exec_autocmds("User", { pattern = "UrlOpenThemeLoad", modeline = false })
+		end
+		t[name] = name
+		return name
+	end,
 })
-
--- ============================================================================
--- Public API
--- ============================================================================
-
---- Activate one palette section. Repeated calls are effectively free.
---- @param section "confirm"|"links"
-function M.ensure(section)
-    if active[section] then return end
-    active[section] = true
-    define(section)
-end
-
-return M

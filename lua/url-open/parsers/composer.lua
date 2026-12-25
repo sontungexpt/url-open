@@ -182,12 +182,6 @@ end
 
 ---@type url-open.Parser
 return {
-	--- Parse one composer.json line and return a Packagist link when matched.
-	---@param _ url-open.ParserSpec
-	---@param line string Source line
-	---@param bufnr integer Buffer handle
-	---@param row integer 0-based row index
-	---@return url-open.Link[]|nil links
 	parse = function(_, line, bufnr, row)
 		local _, _, col, name = str_find(line, ENTRY_PATTERN)
 		if not col or not name or not is_valid_package(name) then return nil end

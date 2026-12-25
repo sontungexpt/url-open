@@ -53,7 +53,7 @@ function M.open(prompt, on_choice)
         if line:sub(1, 9) == "Warning: " then
             api.nvim_buf_set_extmark(buf, CONFIRM_NS, i, 2, {
                 end_col = #rendered,
-                hl_group = Highlights.CONFIRM_WARNING,
+                hl_group = Highlights.UrlOpenConfirmWarning,
                 priority = 120
             })
         end
@@ -64,7 +64,7 @@ function M.open(prompt, on_choice)
             if first then
                 api.nvim_buf_set_extmark(buf, CONFIRM_NS, i, first - 1, {
                     end_col = last,
-                    hl_group = Highlights.CONFIRM_LINK,
+                    hl_group = Highlights.UrlOpenConfirmLink,
                     priority = 120
                 })
             end
@@ -78,7 +78,7 @@ function M.open(prompt, on_choice)
     bopt.modifiable = false
     bopt.readonly = true
 
-    local hl = Highlights.CONFIRM_FOOTER
+    local hl = Highlights.UrlOpenConfirmFooter
     local footer = {
         { (default_yes and ("[" .. KEY_YES .. "]") or KEY_YES) .. " Yes",    hl },
         { "  ",                                                                  hl },
@@ -90,13 +90,6 @@ function M.open(prompt, on_choice)
         footer[5] = { KEY_DEFAULT_APP .. " " .. (prompt.warning and "Default app (unsafe)" or "Default app"), hl }
     end
 
-    api.nvim_exec_autocmds("User", {
-        pattern = "UrlOpenConfirmStart",
-        modeline = false,
-        data = { buf = buf },
-    })
-
-    Highlights.ensure("confirm")
     local opened, win = pcall(api.nvim_open_win, buf, true, {
         relative = "editor",
         row = row,
@@ -107,7 +100,7 @@ function M.open(prompt, on_choice)
         border = "rounded",
         focusable = true,
         zindex = 60,
-        title = { { prompt.title or "CONFIRM ACTION", warning and Highlights.CONFIRM_TITLE_WARNING or Highlights.CONFIRM_TITLE } },
+        title = { { prompt.title or "CONFIRM ACTION", warning and Highlights.UrlOpenConfirmTitleWarning or Highlights.UrlOpenConfirmTitle } },
         title_pos = "center",
         footer = footer,
         footer_pos = "center",
@@ -123,9 +116,9 @@ function M.open(prompt, on_choice)
         false, false, false
     wopt.signcolumn, wopt.foldcolumn, wopt.scrolloff = "no", "0", 1
     wopt.winhighlight = "Normal:NormalFloat,FloatBorder:"
-        .. (warning and Highlights.CONFIRM_BORDER_WARNING or Highlights.CONFIRM_BORDER)
-        .. ",FloatTitle:" .. (warning and Highlights.CONFIRM_TITLE_WARNING or Highlights.CONFIRM_TITLE)
-        .. ",FloatFooter:" .. Highlights.CONFIRM_FOOTER
+        .. (warning and Highlights.UrlOpenConfirmBorderWarning or Highlights.UrlOpenConfirmBorder)
+        .. ",FloatTitle:" .. (warning and Highlights.UrlOpenConfirmTitleWarning or Highlights.UrlOpenConfirmTitle)
+        .. ",FloatFooter:" .. Highlights.UrlOpenConfirmFooter
 
 
     local chosen

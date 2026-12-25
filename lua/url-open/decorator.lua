@@ -10,14 +10,7 @@ local nvim_buf_get_extmarks = api.nvim_buf_get_extmarks
 local nvim_buf_clear_namespace = api.nvim_buf_clear_namespace
 
 ---@module "url-open.highlights"
-local Highlights = {}
-setmetatable(Highlights, {
-    __index = function(_, key)
-        Highlights = require("url-open.highlights")
-        Highlights.ensure("links")
-        return Highlights[key]
-    end,
-})
+local highlights = require("url-open.highlights")
 
 ---@module "url-open.scanner"
 local Scanner = {}
@@ -78,7 +71,7 @@ end
 --- @param id? integer
 --- @return integer id
 local function set_active_mark(bufnr, link, id)
-    return draw(bufnr, ACTIVE_NS, link, Highlights.LINK_ACTIVE, id)
+    return draw(bufnr, ACTIVE_NS, link, highlights.UrlOpenLinkActive, id)
 end
 
 --- @param bufnr integer
@@ -132,7 +125,7 @@ local function sync_link_marks(bufnr, first_row, last_row, links, link_count)
     if mark_count == 0 then
         for i = 1, link_count do
             local link = links[i]
-            draw(bufnr, LINK_NS, link, link.hl_group or Highlights.LINK)
+            draw(bufnr, LINK_NS, link, link.hl_group or highlights.UrlOpenLink)
         end
         return
     end
@@ -150,12 +143,12 @@ local function sync_link_marks(bufnr, first_row, last_row, links, link_count)
             nvim_buf_del_extmark(bufnr, LINK_NS, mark[1]) -- stale
             m = m + 1
         elseif mark_row > link_row or mark_col > link_col then
-            draw(bufnr, LINK_NS, link, link.hl_group or Highlights.LINK) -- new
+            draw(bufnr, LINK_NS, link, link.hl_group or highlights.UrlOpenLink) -- new
             l = l + 1
         else
             local details = mark[4]
             --- @cast details vim.api.keyset.extmark_details -- `details = true`
-            local hl_group = link.hl_group or Highlights.LINK
+            local hl_group = link.hl_group or highlights.UrlOpenLink
 
             if details.end_col ~= link.col_end
                 or details.end_row ~= link_row
@@ -175,7 +168,7 @@ local function sync_link_marks(bufnr, first_row, last_row, links, link_count)
 
     for i = l, link_count do
         local link = links[i]
-        draw(bufnr, LINK_NS, link, link.hl_group or Highlights.LINK)
+        draw(bufnr, LINK_NS, link, link.hl_group or highlights.UrlOpenLink)
     end
 end
 
@@ -457,12 +450,6 @@ local function flush_dirty(bufnr, dirty_ranges)
         clear_buffer(bufnr)
         return
     end
-
-    api.nvim_exec_autocmds("User", {
-        pattern = "UrlOpenHighlightStart",
-        modeline = false,
-        data = { buf = bufnr },
-    })
 
     if type(config.highlight) == "table"
         and config.highlight.link == false
