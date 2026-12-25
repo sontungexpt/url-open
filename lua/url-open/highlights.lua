@@ -34,10 +34,6 @@ return setmetatable({}, {
 	__index = function(t, name)
 		local spec = defs[name]
 		if not spec then return nil end
-
-		spec.default = true
-		api.nvim_set_hl(0, name, spec)
-
 		if not theme_load_triggered then
 			theme_load_triggered = true
 			api.nvim_create_autocmd("ColorScheme", {
@@ -49,6 +45,8 @@ return setmetatable({}, {
 			})
 			api.nvim_exec_autocmds("User", { pattern = "UrlOpenThemeLoad", modeline = false })
 		end
+		spec.default = true
+		api.nvim_set_hl(0, name, spec)
 		t[name] = name
 		return name
 	end,

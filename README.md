@@ -638,6 +638,22 @@ buffer number (`0` for current).
 No user commands are registered. Native mappings are created by default;
 see [Native keymap](#native-keymap) to replace or disable them.
 
+## Autocmds
+
+`url-open` emits a `User` autocmd when it defines its highlight groups for the
+first time (lazy, on first use). This is useful for colorscheme/theme plugins
+that apply highlights lazily (e.g. [`witch`](https://github.com/sontungexpt/witch)), so they can define `url-open`
+groups at the right time:
+
+```lua
+vim.api.nvim_create_autocmd("User", {
+  pattern = "UrlOpenThemeLoad",
+  callback = function()
+    -- define/override url-open highlight groups here
+  end,
+})
+```
+
 ## Troubleshooting
 
 - With `exact_cursor_match = true`, put the cursor directly on a highlighted
