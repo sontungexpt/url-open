@@ -67,14 +67,14 @@ local function is_enabled(setting, bufnr, bufname)
     if setting == true then return true end
 
     local kind = type(setting)
-    if kind == "function" then
-        return setting(bufnr, bufname) == true
-    elseif kind == "string" then
-        return str_find(bufname, setting) ~= nil
-    elseif kind == "table" then
+    if kind == "table" then
         for i = 1, #setting do
             if str_find(bufname, setting[i]) ~= nil then return true end
         end
+    elseif kind == "string" then
+        return str_find(bufname, setting) ~= nil
+    elseif kind == "function" then
+        return setting(bufnr, bufname) == true
     end
 
     return false
@@ -334,115 +334,115 @@ end
 --- @return url-open.RowResolvedLink[]
 --- @return integer
 function M.collect_parser_links(bufnr, first_row, lines, parsers, links, count)
-	links = links or {}
-	count = count or #links
+    links = links or {}
+    count = count or #links
 
-	local line_count = #lines
-	if not parsers or line_count == 0 then return links, count end
+    local line_count = #lines
+    if not parsers or line_count == 0 then return links, count end
 
-	-- Lowercase lines on demand (only when a parser uses `when.lowered`).
-	local lowered_lines = setmetatable({}, {
-		__index = function(t, i)
-			local lowered = str_lower(lines[i])
-			t[i] = lowered
-			return lowered
-		end,
-	})
+    -- Lowercase lines on demand (only when a parser uses `when.lowered`).
+    local lowered_lines = setmetatable({}, {
+        __index = function(t, i)
+            local lowered = str_lower(lines[i])
+            t[i] = lowered
+            return lowered
+        end,
+    })
 
-	for p = 1, #parsers do
-		local parser = parsers[p]
+    for p = 1, #parsers do
+        local parser = parsers[p]
 
-		local parse = parser.parse
-		local resolve = parser.resolve
-		local pattern = parser.pattern
-		local pattern_callable = type(pattern) == "function"
+        local parse = parser.parse
+        local resolve = parser.resolve
+        local pattern = parser.pattern
+        local pattern_callable = type(pattern) == "function"
 
-		-- rawget: when must be in setup spec (do not lazy-load module for it).
-		local when = rawget(parser, "when")
-		local when_type = type(when)
+        -- rawget: when must be in setup spec (do not lazy-load module for it).
+        local when = rawget(parser, "when")
+        local when_type = type(when)
 
-		local when_count, when_lowered, when_plain = 0, false, true
-		if when_type == "table" then
-			when_count, when_lowered, when_plain = #when, when.lowered == true, when.plain ~= false
-		end
+        local when_count, when_lowered, when_plain = 0, false, true
+        if when_type == "table" then
+            when_count, when_lowered, when_plain = #when, when.lowered == true, when.plain ~= false
+        end
 
-		for i = 1, line_count do
-			local line = lines[i]
-			if line ~= "" then
-				local row = first_row + i - 1
+        for i = 1, line_count do
+            local line = lines[i]
+            if line ~= "" then
+                local row = first_row + i - 1
 
-				local should_run = true
-				if when_count > 0 then
-					local subject = when_lowered and lowered_lines[i] or line
-					for j = 1, when_count do
-						should_run = str_find(subject, when[j], 1, when_plain) ~= nil
-						if should_run then
-							break
-						end
-					end
-				elseif when_type == "function" then
-					should_run = when(parser, line, bufnr, row) == true
-				elseif when_type == "string" then
-					should_run = str_find(line, when, 1, true) ~= nil
-				end
+                local should_run = true
+                if when_count > 0 then
+                    local subject = when_lowered and lowered_lines[i] or line
+                    for j = 1, when_count do
+                        should_run = str_find(subject, when[j], 1, when_plain) ~= nil
+                        if should_run then
+                            break
+                        end
+                    end
+                elseif when_type == "function" then
+                    should_run = when(parser, line, bufnr, row) == true
+                elseif when_type == "string" then
+                    should_run = str_find(line, when, 1, true) ~= nil
+                end
 
-				if should_run then
-					if parse then
-						local parsed = parse(parser, line, bufnr, row)
-						if parsed then
-							for k = 1, #parsed do
-								local link = parsed[k]
-								if link then
-									local target_row = link.row or row
-									local target_line = lines[target_row - first_row + 1]
-									if target_line and link.target ~= "" and link.col_end > link.col_start and link.col_end <= #target_line then
-										count = count + 1
-										links[count] = normalize_link(link, parser, target_row)
-									end
-								end
-							end
-						end
-					end
+                if should_run then
+                    if parse then
+                        local parsed = parse(parser, line, bufnr, row)
+                        if parsed then
+                            for k = 1, #parsed do
+                                local link = parsed[k]
+                                if link then
+                                    local target_row = link.row or row
+                                    local target_line = lines[target_row - first_row + 1]
+                                    if target_line and link.target ~= "" and link.col_end > link.col_start and link.col_end <= #target_line then
+                                        count = count + 1
+                                        links[count] = normalize_link(link, parser, target_row)
+                                    end
+                                end
+                            end
+                        end
+                    end
 
-					local line_pattern, is_final = pattern, false
-					if pattern_callable then
-						--- @cast pattern function
-						line_pattern, is_final = pattern(parser, line, bufnr, row)
-						if is_final then
-							pattern = line_pattern
-							pattern_callable = false
-						end
-					end
+                    local line_pattern, is_final = pattern, false
+                    if pattern_callable then
+                        --- @cast pattern function
+                        line_pattern, is_final = pattern(parser, line, bufnr, row)
+                        if is_final then
+                            pattern = line_pattern
+                            pattern_callable = false
+                        end
+                    end
 
-					if line_pattern then
-						--- @cast line_pattern url-open.Parser.Pattern
-						local matches, match_count = find_matches(line, line_pattern)
-						--- @cast matches url-open.PatternMatch[]
-						for k = 1, match_count do
-							local match = matches[k]
-							local link
-							if resolve then
-								link = resolve(parser, match, line, bufnr, row)
-							else
-								link = { col_start = match.col_start, col_end = match.col_end, target = match.value }
-							end
+                    if line_pattern then
+                        --- @cast line_pattern url-open.Parser.Pattern
+                        local matches, match_count = find_matches(line, line_pattern)
+                        --- @cast matches url-open.PatternMatch[]
+                        for k = 1, match_count do
+                            local match = matches[k]
+                            local link
+                            if resolve then
+                                link = resolve(parser, match, line, bufnr, row)
+                            else
+                                link = { col_start = match.col_start, col_end = match.col_end, target = match.value }
+                            end
 
-							if link then
-								local target_row = link.row or row
-								local target_line = lines[target_row - first_row + 1]
-								if target_line and link.target ~= "" and link.col_end > link.col_start and link.col_end <= #target_line then
-									count = count + 1
-									links[count] = normalize_link(link, parser, target_row)
-								end
-							end
-						end
-					end
-				end
-			end
-		end
-	end
+                            if link then
+                                local target_row = link.row or row
+                                local target_line = lines[target_row - first_row + 1]
+                                if target_line and link.target ~= "" and link.col_end > link.col_start and link.col_end <= #target_line then
+                                    count = count + 1
+                                    links[count] = normalize_link(link, parser, target_row)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
 
-	return links, count
+    return links, count
 end
 
 --- Collect provider links for a row range.
@@ -595,7 +595,6 @@ function M.resolve_overlaps(bufnr, ...)
 
     return links, count
 end
-
 
 --- Collect the links of a row range.
 ---
