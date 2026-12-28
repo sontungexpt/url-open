@@ -37,8 +37,8 @@ local config = {
     },
 
     excluded = {
-        filetypes = { "NvimTree", "neo-tree", "oil", "notify" },
-        buftypes = { "prompt" },
+        filetypes = { "NvimTree", "neo-tree", "oil" },
+        buftypes = { },
         buffer = nil,
     },
 
