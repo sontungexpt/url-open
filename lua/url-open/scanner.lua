@@ -30,13 +30,10 @@ local function lazy_index(spec, key)
 
     -- No pcall: a broken path should raise, not fail silently.
     local module = require(path)
-    if type(spec.config) == "table" then
-        if type(module.config) == "table" then
-            module.config = Config.merge(module.config, spec.config)
-        else
-            module.config = spec.config
-        end
-
+    local spec_config = rawget(spec, "config")
+    local module_config = module.config
+    if type(spec_config) == "table" and type(module_config) == "table" then
+        module.config = Config.merge(module_config, spec_config)
         --- Let it get merged config from module and skip spec config
         spec.config = nil
     end
