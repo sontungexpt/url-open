@@ -7,6 +7,7 @@ This guide shows how to add your own link detection in `url-open`.
 - [Start here (copy/paste)](#start-here-copypaste)
 - [When to use which](#when-to-use-which)
 - [Spec vs source (simple)](#spec-vs-source-simple)
+- [Config (easy rule)](#config-easy-rule)
 - [Where fields go](#where-fields-go)
 - [Common source fields (parsers & providers)](#common-source-fields-parsers--providers)
 - [Link object (`url-open.Link`)](#link-object-url-openlink)
@@ -106,41 +107,116 @@ You can use both together. Results are merged and overlap-resolved.
 
 ## Spec vs source (simple)
 
-| Term | What it means | Example |
-| --- | --- | --- |
-| **Spec** | What you write in `setup()` config (`parsers.x` / `providers.x`) | `parsers.jira = { enabled = ..., path = ..., config = ... }` |
-| **Source** | The runtime parser/provider object url-open uses (spec + module fields) | your module’s `pattern/resolve/provide/...` becomes part of the source |
+Think of it like this:
 
-You usually only write **specs**. If you use `path`, url-open loads the module and merges it as the source implementation.
+- **Spec** = what you write in `setup()` (your config).
+- **Lazy module** = a Lua file with the real parser/provider code (`path = "..."`).
+- **Source** = the final object url-open runs (module + your spec settings).
+
+You usually start with only a **spec**. Add a module file when the code gets bigger.
+
+## Config (easy rule)
+
+`config` is just a normal Lua table for **your own options** (not url-open options like `enabled`).
+
+Example: a Jira parser needs a base URL.
+
+### Option A: put config in `setup()` (simple)
+
+```lua
+require("url-open").setup({
+  parsers = {
+    jira = {
+      enabled = true,
+      pattern = "%f[%w][A-Z]+%-%d+%f[%W]",
+      config = { base = "https://jira.example.com/browse/" },
+      resolve = function(parser, match)
+        return {
+          col_start = match.col_start,
+          col_end = match.col_end,
+          target = parser.config.base .. match.value,
+          kind = "url",
+        }
+      end,
+    },
+  },
+})
+```
+
+### Option B: put default config in a lazy module, override in `setup()`
+
+Use this when you want reusable defaults.
+
+```lua
+-- lua/my/jira.lua
+local M = {}
+
+M.config = { base = "https://jira.example.com/browse/" } -- default
+
+M.pattern = "%f[%w][A-Z]+%-%d+%f[%W]"
+
+function M.resolve(parser, match)
+  -- config is auto-merged (spec overrides module default), so this works:
+  local base = M.config.base -- or parser.config.base
+
+  return {
+    col_start = match.col_start,
+    col_end = match.col_end,
+    target = base .. match.value,
+    kind = "url",
+  }
+end
+
+return M
+```
+
+```lua
+-- setup()
+require("url-open").setup({
+  parsers = {
+    jira = {
+      path = "my.jira",
+      enabled = true,
+      config = { base = "https://jira.myco.com/browse/" }, -- override
+    },
+  },
+})
+```
+
+What happens:
+- module has default `config`
+- your spec `config` overrides it when the module is loaded
+- use it in code as `parser.config` / `provider.config` (or `M.config` inside the module)
 
 ## Where fields go
 
 Specs are plain tables, so technically any field can go in either place.
-Use this split for lazy loading and clean config:
+Use this split to keep startup lazy and config easy to read:
 
 ### Put in setup spec (`setup({ parsers/providers = ... })`)
 
 | Field | Why |
 | --- | --- |
-| `enabled` | Needed before loading the module |
-| `path` | Which module to load |
-| `config` | Default options for this source (spec `config` overrides on lazy load) |
+| `enabled` | url-open checks this before loading the module |
+| `path` | which module file to load |
+| `config` | your options (or overrides for module defaults) |
 
-### Put in lazy module (`path = "..."`) *(recommended)*
+### Put in lazy module (`path = "..."`) *(recommended for code)*
 
 | Field | What it is |
 | --- | --- |
-| `priority` | Priority / priority function |
-| `hl_group` | Default highlight group |
-| `verify_on_conflict` | Conflict check |
-| `pattern` | Parser pattern(s) / pattern function |
-| `resolve` | Parser match -> link |
-| `parse` | Parser line -> links |
-| `attach` | Provider start hook |
-| `detach` | Provider stop hook |
-| `provide` | Provider cached links for range |
+| `config` | default options for this parser/provider |
+| `priority` | priority / priority function |
+| `hl_group` | default highlight group |
+| `verify_on_conflict` | conflict check |
+| `pattern` | parser pattern(s) / pattern function |
+| `resolve` | parser match -> link |
+| `parse` | parser line -> links |
+| `attach` | provider start hook |
+| `detach` | provider stop hook |
+| `provide` | provider cached links for range |
 
-**Simple rule:** spec = `enabled` + `path` (+ `config` overrides); module = behavior/execution + default `config`.
+**Simple rule:** put *when/where to load* in spec (`enabled`, `path`), put *how it works* in module. `config` can be in either place (spec overrides module defaults).
 
 ## Common source fields (parsers & providers)
 
@@ -154,7 +230,7 @@ These fields apply to both `parsers.<name>` and `providers.<name>`.
 | `priority` | `number \| fun(source, bufnr, link): number\|nil` | `math.huge` | Lower wins when links overlap |
 | `hl_group` | `string` | `UrlOpenLink` (or active group when active) | Default highlight group for links from this source |
 | `verify_on_conflict` | `fun(source, bufnr, link): boolean\|nil` | none | Called only during overlap conflicts; return `true` to accept, `false`/`nil` to try next candidate |
-| `config` | `table` | none | Source options (lazy module may define defaults; spec overrides on load) |
+| `config` | `table` | none | Your custom options. Put defaults in lazy module and/or overrides in spec (spec wins on lazy load). Use as `parser.config` / `provider.config`. |
 
 ### `enabled` values
 
