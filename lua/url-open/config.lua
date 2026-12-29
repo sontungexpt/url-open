@@ -233,7 +233,7 @@ M.current = config
 --- @return url-open.Config
 M.override = function(override)
     if override == nil then
-        return config
+        return M.current
     end
 
     for key, value in pairs(override) do
