@@ -43,6 +43,7 @@
 ---@field priority? url-open.Source.Priority Lower wins when links overlap.
 ---@field verify_on_conflict? url-open.Source.VerifyOnConflict
 ---@field hl_group? string highlight group to use for link highlighting
+---@field config? table default source options (lazy module may define defaults; spec config overrides on load)
 
 ---@alias url-open.SourceSpec.Enabled boolean|string|string[]|fun(bufnr: integer, bufname: string): boolean|nil
 --- Fields shared by parser and provider config entries.
@@ -67,7 +68,7 @@
 --- Parser config entry (keyed in `config.parsers`).
 ---@generic C : table
 ---@class url-open.ParserSpec<C> : url-open.SourceSpec, url-open.Parser
----@field config? C parser-owned options
+---@field config? C parser options; overrides lazy-module `config` on load
 ---@field when? string|url-open.ParserSpec.When|fun(parser: url-open.ParserSpec, line: string, bufnr: integer, row: integer): boolean Per-line condition (spec-only). String/keyword list filters lines; function returns true to run.
 
 -- Providers
@@ -83,7 +84,7 @@
 --- Provider config entry (keyed in `config.providers`).
 ---@generic C : table
 ---@class url-open.ProviderSpec<C> : url-open.SourceSpec, url-open.Provider
----@field config? C provider-owned options
+---@field config? C provider options; overrides lazy-module `config` on load
 
 ---@class url-open.Config.Excluded
 ---@field filetypes? string[] filetypes where highlighting and opening are off

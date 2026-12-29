@@ -718,7 +718,36 @@ require("url-open").setup({
 
 For async providers: return cached data now, fetch in background, then call `require("url-open").invalidate(bufnr)`. See [COOKBOOK.md](./COOKBOOK.md).
 
-> **Field placement (recommended):** in setup spec put `enabled`, `path`, `config`; in lazy module put behavior (`pattern/resolve/parse` or `attach/detach/provide`, plus `priority`/`hl_group`/`verify_on_conflict`). Specs can contain any fields, but this keeps loading lazy.
+> **Field placement (recommended):** in setup spec put `enabled` and `path` (and `config` overrides when needed); in lazy module put behavior (`pattern/resolve/parse` or `attach/detach/provide`, plus `priority`/`hl_group`/`verify_on_conflict`) and default `config`. On lazy load, spec `config` is merged into module `config` (spec wins). Specs can contain any fields, but this keeps loading lazy.
+
+Example (default config in lazy module, override in spec):
+
+```lua
+-- lua/my/jira.lua
+return {
+  config = { base = "https://jira.example.com/browse/" },
+  pattern = "%f[%w][A-Z]+%-%d+%f[%W]",
+  resolve = function(parser, match)
+    return {
+      col_start = match.col_start,
+      col_end = match.col_end,
+      target = parser.config.base .. match.value,
+      kind = "url",
+    }
+  end,
+}
+
+-- setup
+require("url-open").setup({
+  parsers = {
+    jira = {
+      path = "my.jira",
+      enabled = true,
+      config = { base = "https://jira.myco.com/browse/" }, -- overrides module default
+    },
+  },
+})
+```
 
 ## Migration from v1
 

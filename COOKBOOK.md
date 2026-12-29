@@ -124,7 +124,7 @@ Use this split for lazy loading and clean config:
 | --- | --- |
 | `enabled` | Needed before loading the module |
 | `path` | Which module to load |
-| `config` | Your options for this source |
+| `config` | Default options for this source (spec `config` overrides on lazy load) |
 
 ### Put in lazy module (`path = "..."`) *(recommended)*
 
@@ -140,7 +140,7 @@ Use this split for lazy loading and clean config:
 | `detach` | Provider stop hook |
 | `provide` | Provider cached links for range |
 
-**Simple rule:** spec = `enabled` + `path` + `config`; module = behavior/execution.
+**Simple rule:** spec = `enabled` + `path` (+ `config` overrides); module = behavior/execution + default `config`.
 
 ## Common source fields (parsers & providers)
 
@@ -154,7 +154,7 @@ These fields apply to both `parsers.<name>` and `providers.<name>`.
 | `priority` | `number \| fun(source, bufnr, link): number\|nil` | `math.huge` | Lower wins when links overlap |
 | `hl_group` | `string` | `UrlOpenLink` (or active group when active) | Default highlight group for links from this source |
 | `verify_on_conflict` | `fun(source, bufnr, link): boolean\|nil` | none | Called only during overlap conflicts; return `true` to accept, `false`/`nil` to try next candidate |
-| `config` | `table` | none | Your own options (not used by url-open) |
+| `config` | `table` | none | Source options (lazy module may define defaults; spec overrides on load) |
 
 ### `enabled` values
 

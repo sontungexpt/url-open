@@ -192,6 +192,7 @@ local function merge(base, user)
 
     return base
 end
+M.merge = merge
 
 -- ============================================================================
 -- Public API
@@ -232,7 +233,7 @@ M.current = config
 --- @return url-open.Config
 M.override = function(override)
     if override == nil then
-        return M.current
+        return config
     end
 
     for key, value in pairs(override) do

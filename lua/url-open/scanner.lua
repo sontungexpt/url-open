@@ -6,7 +6,8 @@ local tbl_pack, tbl_sort, tbl_move = table.pack or vim.F.pack_len, table.sort, t
 local api = vim.api
 local math_huge = math.huge
 
-local config = require("url-open.config").current
+local Config = require("url-open.config")
+local config = Config.current
 
 ---@class (private) url-open.scanner.RowResolvedLink.LINK_SOURCE_KEY
 local LINK_SOURCE_KEY = {}
@@ -29,6 +30,16 @@ local function lazy_index(spec, key)
 
     -- No pcall: a broken path should raise, not fail silently.
     local module = require(path)
+    if type(spec.config) == "table" then
+        if type(module.config) == "table" then
+            module.config = Config.merge(module.config, spec.config)
+        else
+            module.config = spec.config
+        end
+
+        --- Let it get merged config from module and skip spec config
+        spec.config = nil
+    end
 
     local mt = getmetatable(spec)
     mt.__index = module
