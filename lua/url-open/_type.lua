@@ -58,9 +58,9 @@
 ---@field pattern? url-open.Parser.Pattern|fun(parser: url-open.ParserSpec, line: string, bufnr: integer, row: integer): url-open.Parser.Pattern|nil, boolean?
 ---@field resolve? fun(parser: url-open.ParserSpec, match: url-open.PatternMatch, line: string, bufnr: integer, row: integer): url-open.Link|nil
 
---- Keyword list for per-line `when` filtering.
+--- Keyword list for `cond` lazy-load gate.
 --- Plain string matching by default (`plain ~= false`); set `lowered = true` to lowercase the line before matching (needles should be lowercase).
----@class url-open.ParserSpec.When
+---@class url-open.ParserSpec.Cond
 ---@field [integer] string
 ---@field plain? boolean Use plain text match (default true)
 ---@field lowered? boolean Lowercase line before matching
@@ -69,7 +69,7 @@
 ---@generic C : table
 ---@class url-open.ParserSpec<C> : url-open.SourceSpec, url-open.Parser
 ---@field config? C parser options; overrides lazy-module `config` on load
----@field when? string|url-open.ParserSpec.When|fun(parser: url-open.ParserSpec, line: string, bufnr: integer, row: integer): boolean Per-line condition (spec-only). String/keyword list filters lines; function returns true to run.
+---@field cond? string|url-open.ParserSpec.Cond|fun(parser: url-open.ParserSpec, line: string, bufnr: integer, row: integer): boolean One-time lazy-load gate (spec-only). Checked per line until it passes once; after pass the parser loads and `cond` is never evaluated again.
 
 -- Providers
 

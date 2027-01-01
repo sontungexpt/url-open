@@ -200,6 +200,7 @@ Use this split to keep startup lazy and config easy to read:
 | `enabled` | url-open checks this before loading the module |
 | `path` | which module file to load |
 | `config` | your options (or overrides for module defaults) |
+| `cond` (parsers) | optional cheap gate checked before loading/running a lazy parser |
 
 ### Put in lazy module (`path = "..."`) *(recommended for code)*
 
@@ -325,6 +326,29 @@ A parser can use `pattern + resolve`, `parse`, or both.
 | `pattern` | `string \| string[] \| fun(parser, line, bufnr, row): string\|string[]\|nil, boolean?` | pattern(s), optional `is_final` | You can find matches with Lua patterns |
 | `resolve` | `fun(parser, match, line, bufnr, row): Link\|nil` | one `Link` or `nil` | Convert a pattern match to a target |
 | `parse` | `fun(parser, line, bufnr, row): Link[]\|nil` | list of links | You need full custom line parsing |
+
+### `cond` (optional, parser spec only)
+
+`cond` is a cheap gate to avoid loading/running a parser when the buffer clearly doesn't contain it.
+
+- Put it in the parser spec (`setup()`), not in the lazy module.
+- It is checked per line until it passes once. After that, the parser is loaded and `cond` is not checked again.
+- Supported forms:
+  - `"keyword"`: plain string match via `string.find` (default)
+  - `{ "a", "b", lowered = true }`: keyword list (any match passes). `plain` defaults to `true`; set `lowered = true` to lowercase the line first (make keywords lowercase).
+  - `function(parser, line, bufnr, row): boolean`: return `true` to run.
+
+Example:
+
+```lua
+parsers = {
+  jira = {
+    path = "my.jira",
+    enabled = true,
+    cond = { "PROJ-" }, -- cheap gate before loading module
+  },
+}
+```
 
 ### `pattern` behavior
 
