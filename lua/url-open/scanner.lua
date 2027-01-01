@@ -12,6 +12,9 @@ local config = Config.current
 ---@class (private) url-open.scanner.RowResolvedLink.LINK_SOURCE_KEY
 local LINK_SOURCE_KEY = {}
 
+--- Private key: marks a parser whose `cond` lazy-load gate has already passed.
+local COND_PASSED = {}
+
 ---@class (private) url-open.scanner.RowResolvedLink : url-open.RowResolvedLink
 ---@field [url-open.scanner.RowResolvedLink.LINK_SOURCE_KEY] any Internal source stored under LINK_SOURCE_KEY.
 
@@ -329,9 +332,7 @@ end
 
 --- Collect parser links for a row range.
 ---
---- A parser may override `link.row`. Coordinates are 0-based byte offsets with
---- an exclusive end; invalid links or links outside the requested lines are
---- dropped.
+--- `links`/`count` can be passed to append into an existing buffer.
 ---
 --- @param bufnr integer
 --- @param first_row integer
@@ -348,7 +349,7 @@ function M.collect_parser_links(bufnr, first_row, lines, parsers, links, count)
     local line_count = #lines
     if not parsers or line_count == 0 then return links, count end
 
-    -- Lowercase lines on demand (only when a parser uses `when.lowered`).
+    -- Lowercase lines on demand (only when a parser uses `cond.lowered`).
     local lowered_lines = setmetatable({}, {
         __index = function(t, i)
             local lowered = str_lower(lines[i])
@@ -360,18 +361,24 @@ function M.collect_parser_links(bufnr, first_row, lines, parsers, links, count)
     for p = 1, #parsers do
         local parser = parsers[p]
 
-        local parse = parser.parse
-        local resolve = parser.resolve
-        local pattern = parser.pattern
-        local pattern_callable = type(pattern) == "function"
+        -- rawget: cond must be in setup spec (do not lazy-load module for it).
+        local cond = rawget(parser, "cond")
+        local cond_passed = cond == nil or parser[COND_PASSED] == true
 
-        -- rawget: when must be in setup spec (do not lazy-load module for it).
-        local when = rawget(parser, "when")
-        local when_type = type(when)
+        local cond_type, cond_count, cond_lowered, cond_plain = nil, 0, false, true
+        if not cond_passed then
+            cond_type = type(cond)
+            if cond_type == "table" then
+                cond_count, cond_lowered, cond_plain = #cond, cond.lowered == true, cond.plain ~= false
+            end
+        end
 
-        local when_count, when_lowered, when_plain = 0, false, true
-        if when_type == "table" then
-            when_count, when_lowered, when_plain = #when, when.lowered == true, when.plain ~= false
+        local parse, resolve, pattern, pattern_callable
+        if cond_passed then
+            parse = parser.parse
+            resolve = parser.resolve
+            pattern = parser.pattern
+            pattern_callable = type(pattern) == "function"
         end
 
         for i = 1, line_count do
@@ -379,19 +386,30 @@ function M.collect_parser_links(bufnr, first_row, lines, parsers, links, count)
             if line ~= "" then
                 local row = first_row + i - 1
 
-                local should_run = true
-                if when_count > 0 then
-                    local subject = when_lowered and lowered_lines[i] or line
-                    for j = 1, when_count do
-                        should_run = str_find(subject, when[j], 1, when_plain) ~= nil
-                        if should_run then
-                            break
+                local should_run = cond_passed
+                if not should_run then
+                    if cond_count > 0 then
+                        local subject = cond_lowered and lowered_lines[i] or line
+                        for j = 1, cond_count do
+                            if str_find(subject, cond[j], 1, cond_plain) then
+                                should_run = true
+                                break
+                            end
                         end
+                    elseif cond_type == "function" then
+                        should_run = cond(parser, line, bufnr, row) == true
+                    elseif cond_type == "string" then
+                        should_run = str_find(line, cond, 1, cond_plain) ~= nil
                     end
-                elseif when_type == "function" then
-                    should_run = when(parser, line, bufnr, row) == true
-                elseif when_type == "string" then
-                    should_run = str_find(line, when, 1, true) ~= nil
+
+                    if should_run then
+                        parser[COND_PASSED] = true
+                        cond_passed = true
+                        parse = parser.parse
+                        resolve = parser.resolve
+                        pattern = parser.pattern
+                        pattern_callable = type(pattern) == "function"
+                    end
                 end
 
                 if should_run then
